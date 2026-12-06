@@ -457,11 +457,12 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _state.update { it.copy(isBusy = true) }
+        val preferredArtifact = if (targetProject == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk"
         viewModelScope.launch(Dispatchers.IO) {
             val res = net.triggerGitHubBuild(s, buildType, targetProject)
             res.onSuccess { msg ->
                 log(msg)
-                pollGitHubBuildStatus(if (targetProject == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk")
+                pollGitHubBuildStatus(preferredArtifact)
             }.onFailure { err ->
                 log("GitHub Build Error: ${err.message}")
             }
@@ -470,9 +471,9 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pollGitHubBuildStatus(if (targetProject == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk") {
+    fun pollGitHubBuildStatus(preferredArtifact: String = "adie-pro-camera-verified-apk") {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = net.fetchLatestGitHubRun(_state.value.settings)
+            val res = net.fetchLatestGitHubRun(_state.value.settings, preferredArtifact)
             res.onSuccess { run ->
                 _state.update { it.copy(gitHubRun = run) }
                 if (run != null) log("CI Run #${run.runId}: ${run.status} (${run.conclusion})")
