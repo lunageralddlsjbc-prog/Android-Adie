@@ -175,8 +175,29 @@ class ProjectStorage(private val context: Context) {
         }
 
         writeFile(project, "settings.gradle.kts", """
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
 rootProject.name = "${project.config.appName}"
 include(":app")
+        """.trimIndent())
+
+        writeFile(project, "gradle.properties", """
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+android.nonTransitiveRClass=true
         """.trimIndent())
 
         writeFile(project, "build.gradle.kts", """
@@ -205,6 +226,13 @@ android {
         versionCode = ${project.config.versionCode}
         versionName = "${project.config.versionName}"
     }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
     buildFeatures {
         compose = true
     }
@@ -212,7 +240,10 @@ android {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
 }
         """.trimIndent())

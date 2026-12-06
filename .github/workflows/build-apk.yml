@@ -116,3 +116,22 @@ jobs:
           name: adie-pro-camera-verified-apk
           path: dist/Adie-Pro-Camera.apk
           if-no-files-found: error
+
+      - name: Build & Verify Exported Custom App (if present)
+        if: ${{ hashFiles('custom-app/settings.gradle.kts') != '' }}
+        run: |
+          gradle -p custom-app assembleDebug --no-daemon --stacktrace
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          CUST_APK=$(find custom-app/app/build/outputs/apk -name "*.apk" | head -n 1)
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name apksigner | head -n 1)
+          "$APKSIGNER" verify --verbose "$CUST_APK"
+          mkdir -p dist
+          cp "$CUST_APK" dist/Custom-App.apk
+
+      - name: Upload Custom App APK
+        if: ${{ hashFiles('custom-app/settings.gradle.kts') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-app-verified-apk
+          path: dist/Custom-App.apk
+          if-no-files-found: error
