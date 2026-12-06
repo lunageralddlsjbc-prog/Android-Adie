@@ -73,13 +73,15 @@ jobs:
           PKG=$("$AAPT2" dump badging "$APK_PATH" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
           [ "$PKG" = "com.adie.builder" ]
           "$APKSIGNER" verify --verbose "$APK_PATH"
+          mkdir -p dist
+          cp "$APK_PATH" dist/Android-Adie.apk
 
       - name: Upload Android Adie IDE APK
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.target_project == 'both' || github.event.inputs.target_project == 'android-adie' }}
         uses: actions/upload-artifact@v4
         with:
           name: android-adie-verified-apk
-          path: app/build/outputs/apk/**/*.apk
+          path: dist/Android-Adie.apk
           if-no-files-found: error
 
       - name: Build & Verify Standalone Adie Pro Camera
@@ -104,11 +106,13 @@ jobs:
           PKG=$("$AAPT2" dump badging "$CAM_APK" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
           [ "$PKG" = "com.adie.procamera" ]
           "$APKSIGNER" verify --verbose "$CAM_APK"
+          mkdir -p dist
+          cp "$CAM_APK" dist/Adie-Pro-Camera.apk
 
       - name: Upload Standalone Adie Pro Camera APK
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.target_project == 'both' || github.event.inputs.target_project == 'standalone-camera' }}
         uses: actions/upload-artifact@v4
         with:
           name: adie-pro-camera-verified-apk
-          path: standalone-camera/app/build/outputs/apk/**/*.apk
+          path: dist/Adie-Pro-Camera.apk
           if-no-files-found: error
