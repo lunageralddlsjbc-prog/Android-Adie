@@ -12,7 +12,8 @@ enum class NavSection(val title: String) {
     PREVIEW("Preview"),
     APK_BUILDER("APK Builder"),
     BUILD_HISTORY("Build History"),
-    SETTINGS("Settings")
+    SETTINGS("Settings"),
+    PRO_CAMERA("Pro Camera")
 }
 
 enum class ProjectTemplate(val label: String, val summary: String) {

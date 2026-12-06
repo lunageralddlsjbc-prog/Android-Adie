@@ -3,7 +3,9 @@ package com.adie.builder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -18,9 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.adie.builder.camera.ui.ProCameraRoot
+import com.adie.builder.camera.ui.missingCameraPermissions
+import com.adie.builder.camera.ui.requiredCameraAppPermissions
 import com.adie.builder.model.IssueSeverity
 import com.adie.builder.model.NavSection
 import com.adie.builder.ui.components.AdieBuildActionButton
@@ -52,11 +56,16 @@ class MainActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
 
             AdieTheme(darkTheme = state.settings.darkTheme) {
-                if (state.showDashboard) {
-                    AdieBentoDashboard(vm = vm, state = state)
-                } else {
-                    BackHandler { vm.openDashboard() }
-                    AdieWorkspaceScaffold(vm = vm, state = state)
+                when {
+                    state.showDashboard -> AdieBentoDashboard(vm = vm, state = state)
+                    state.activeSection == NavSection.PRO_CAMERA -> {
+                        BackHandler { vm.openDashboard() }
+                        ProCameraRoot(onExitToHub = { vm.openDashboard() })
+                    }
+                    else -> {
+                        BackHandler { vm.openDashboard() }
+                        AdieWorkspaceScaffold(vm = vm, state = state)
+                    }
                 }
             }
         }
@@ -72,6 +81,14 @@ private data class BentoTileSpec(
 
 @Composable
 fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
+    val context = LocalContext.current
+    var missingPerms by remember { mutableStateOf(missingCameraPermissions(context)) }
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        missingPerms = missingCameraPermissions(context)
+    }
+
     val tiles = remember {
         listOf(
             BentoTileSpec(NavSection.PROJECTS, "Projects", "Create and manage apps", Icons.Rounded.FolderOpen),
@@ -128,12 +145,60 @@ fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
                                 border = BorderStroke(1.dp, AdieColors.StatusGreenText.copy(alpha = 0.35f))
                             ) {
                                 Text(
-                                    text = "NDK + Compose IDE",
+                                    text = "NDK + Pro Camera",
                                     color = AdieColors.StatusGreenText,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
+                            }
+                        }
+
+                        if (missingPerms.isNotEmpty()) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { permLauncher.launch(requiredCameraAppPermissions().toTypedArray()) },
+                                color = Color(0xFF2D210B),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AdieColors.AmberWarn.copy(alpha = 0.6f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Warning, contentDescription = "Permissions", tint = AdieColors.AmberWarn, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "${missingPerms.size} permission(s) needed (Camera, Mic, Storage, Alerts) — Tap to Grant",
+                                        color = AdieColors.AmberWarn,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Featured Pro Camera Launcher Card
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { vm.selectSection(NavSection.PRO_CAMERA) },
+                            color = Color(0xFF1A2234),
+                            border = BorderStroke(1.dp, AdieColors.CyanAccent.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = "Pro Camera", tint = AdieColors.CyanAccent, modifier = Modifier.size(28.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Pro Camera System", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Text("Computational NDK Photo, Video, Night, Portrait, Gallery & Editor", fontSize = 11.sp, color = AdieColors.TextMuted)
+                                }
                             }
                         }
 
@@ -223,7 +288,7 @@ private fun BentoCardTile(
 
     Surface(
         modifier = modifier
-            .heightIn(min = 118.dp)
+            .heightIn(min = 112.dp)
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
             .clickable(interactionSource = interaction, indication = null) {
@@ -345,6 +410,7 @@ fun AdieWorkspaceScaffold(vm: AdieViewModel, state: AdieUiState) {
                 NavSection.APK_BUILDER -> ApkBuilderScreen(state, vm)
                 NavSection.BUILD_HISTORY -> BuildHistoryScreen(state)
                 NavSection.SETTINGS -> SettingsScreen(state, vm)
+                NavSection.PRO_CAMERA -> ProCameraRoot(onExitToHub = { vm.openDashboard() })
             }
         }
     }
