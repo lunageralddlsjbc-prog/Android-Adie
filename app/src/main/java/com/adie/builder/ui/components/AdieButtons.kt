@@ -2,7 +2,6 @@ package com.adie.builder.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -19,12 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,43 +32,40 @@ import com.adie.builder.ui.theme.AdieColors
 fun AdieBuildActionButton(
     label: String,
     icon: ImageVector,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "buildScale")
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, label = "buildScale")
 
-    val gradient = Brush.horizontalGradient(
-        listOf(Color(0xFF0E7490), Color(0xFF059669))
-    )
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(8.dp))
-            .background(gradient)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, interactionSource = interaction, indication = null) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
             },
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, AdieColors.CyanAccent.copy(alpha = 0.7f)),
-        shape = RoundedCornerShape(8.dp)
+        color = if (enabled) AdieColors.BuildBtnSurface else AdieColors.SlateElevated,
+        border = BorderStroke(1.dp, AdieColors.BuildBtnBorder.copy(alpha = if (enabled) 0.85f else 0.3f)),
+        shape = RoundedCornerShape(14.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = label, tint = Color(0xFFC4B5FD), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = label,
                 color = Color.White,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.8.sp
+                letterSpacing = 0.7.sp
             )
         }
     }
@@ -94,17 +88,17 @@ fun AdieCyberButton(
     Surface(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, interactionSource = interaction, indication = null) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
-        color = accent.copy(alpha = if (enabled) 0.13f else 0.05f),
+        color = accent.copy(alpha = if (enabled) 0.14f else 0.05f),
         border = BorderStroke(1.dp, accent.copy(alpha = if (enabled) 0.55f else 0.2f)),
-        shape = RoundedCornerShape(7.dp)
+        shape = RoundedCornerShape(10.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -134,7 +128,7 @@ fun AdiePanel(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }

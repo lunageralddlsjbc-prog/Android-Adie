@@ -21,6 +21,7 @@ import java.io.File
 
 data class AdieUiState(
     val activeSection: NavSection = NavSection.PROJECTS,
+    val showDashboard: Boolean = true,
     val projects: List<AdieProject> = emptyList(),
     val activeProject: AdieProject? = null,
     val projectFiles: List<String> = emptyList(),
@@ -84,7 +85,11 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectSection(section: NavSection) {
-        _state.update { it.copy(activeSection = section) }
+        _state.update { it.copy(activeSection = section, showDashboard = false) }
+    }
+
+    fun openDashboard() {
+        _state.update { it.copy(showDashboard = true) }
     }
 
     private fun log(msg: String) {

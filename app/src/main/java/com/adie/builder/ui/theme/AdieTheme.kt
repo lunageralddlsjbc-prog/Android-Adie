@@ -7,16 +7,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 object AdieColors {
-    val ObsidianBg = Color(0xFF0A0E14)
-    val SlateSurface = Color(0xFF121822)
-    val SlateElevated = Color(0xFF192231)
-    val HairlineBorder = Color(0xFF263347)
+    val ObsidianBg = Color(0xFF0A0B0F)
+    val SlateSurface = Color(0xFF12131A)
+    val SlateElevated = Color(0xFF1C1E2B)
+    val HairlineBorder = Color(0xFF282B3C)
+    val BuildBtnSurface = Color(0xFF3E3859)
+    val BuildBtnBorder = Color(0xFF5D5585)
+    val StatusGreenBg = Color(0xFF0A2A1B)
+    val StatusGreenText = Color(0xFF22C55E)
     val CyanAccent = Color(0xFF22D3EE)
     val EmeraldOk = Color(0xFF10B981)
     val AmberWarn = Color(0xFFF59E0B)
     val CrimsonErr = Color(0xFFEF4444)
     val TextPrimary = Color(0xFFF1F5F9)
-    val TextMuted = Color(0xFF94A3B8)
+    val TextMuted = Color(0xFF8B92A5)
 }
 
 private val DarkScheme = darkColorScheme(
