@@ -215,7 +215,9 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         val screens = active.screens.map { s ->
             if (s.id == screenId) s.copy(components = s.components.map { if (it.id == updatedComp.id) updatedComp else it }) else s
         }
-        updateActiveProject(active.copy(screens = screens))
+        val updatedProj = active.copy(screens = screens)
+        val saved = storage.saveProjectMetadataAndSyncCode(updatedProj, overwriteMainActivity = true)
+        selectProject(saved)
     }
 
     fun removeComponent(screenId: String, compId: String) {
@@ -444,7 +446,8 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun triggerCloudApkBuild(buildType: String = "debug", targetProject: String = "standalone-camera") {
+    fun triggerCloudApkBuild(buildType: String = "debug", targetProject: String = "custom-app") {
+        val active = _state.value.activeProject
         val ok = runValidation(recordHistory = true)
         if (!ok) {
             selectSection(NavSection.DEBUGGER)
@@ -453,12 +456,32 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         val s = _state.value.settings
         if (s.githubToken.isBlank()) {
             selectSection(NavSection.APK_BUILDER)
-            log("Local validation passed. Add GitHub PAT in Settings to trigger GitHub Actions APK compilation.")
+            log("Local validation passed. Add GitHub PAT in Settings to compile & install APK.")
             return
         }
         _state.update { it.copy(isBusy = true) }
-        val preferredArtifact = if (targetProject == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk"
+        val preferredArtifact = when (targetProject) {
+            "android-adie" -> "android-adie-verified-apk"
+            "standalone-camera" -> "adie-pro-camera-verified-apk"
+            else -> "custom-app-verified-apk"
+        }
         viewModelScope.launch(Dispatchers.IO) {
+            if (targetProject == "custom-app" && active != null) {
+                val filesMap = storage.collectAllTextFiles(active)
+                val pushRes = net.pushFolderCommit(s, "custom-app", filesMap, "Build ${active.config.appName} from Android Adie")
+                pushRes.onFailure { err ->
+                    log("Push failed: ${err.message}")
+                    _state.update { it.copy(isBusy = false) }
+                    return@launch
+                }.onSuccess { msg ->
+                    log(msg)
+                    kotlinx.coroutines.delay(2500)
+                    pollGitHubBuildStatus(preferredArtifact)
+                    _state.update { it.copy(isBusy = false) }
+                    selectSection(NavSection.APK_BUILDER)
+                    return@launch
+                }
+            }
             val res = net.triggerGitHubBuild(s, buildType, targetProject)
             res.onSuccess { msg ->
                 log(msg)

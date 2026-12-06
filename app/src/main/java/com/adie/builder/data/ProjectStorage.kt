@@ -57,13 +57,13 @@ class ProjectStorage(private val context: Context) {
             config = AppConfig(appName = cleanName, packageName = pkg),
             screens = listOf(homeScreen)
         )
-        writeFullProjectFiles(project)
+        writeFullProjectFiles(project, overwriteMainActivity = true)
         return project
     }
 
-    fun saveProjectMetadataAndSyncCode(project: AdieProject): AdieProject {
+    fun saveProjectMetadataAndSyncCode(project: AdieProject, overwriteMainActivity: Boolean = false): AdieProject {
         val updated = project.copy(updatedAt = System.currentTimeMillis())
-        writeFullProjectFiles(updated)
+        writeFullProjectFiles(updated, overwriteMainActivity = overwriteMainActivity)
         return updated
     }
 
@@ -76,7 +76,7 @@ class ProjectStorage(private val context: Context) {
             config = source.config.copy(appName = newName),
             updatedAt = System.currentTimeMillis()
         )
-        writeFullProjectFiles(copy)
+        writeFullProjectFiles(copy, overwriteMainActivity = true)
         return copy
     }
 
@@ -86,7 +86,7 @@ class ProjectStorage(private val context: Context) {
             config = project.config.copy(appName = clean),
             updatedAt = System.currentTimeMillis()
         )
-        saveProjectMetadataAndSyncCode(updated)
+        saveProjectMetadataAndSyncCode(updated, overwriteMainActivity = false)
         return updated
     }
 
@@ -115,7 +115,13 @@ class ProjectStorage(private val context: Context) {
         file.writeText(content)
     }
 
+    fun collectAllTextFiles(project: AdieProject): Map<String, String> {
+        writeFullProjectFiles(project, overwriteMainActivity = false)
+        return listProjectFiles(project).associateWith { rel -> readFile(project, rel) }
+    }
+
     fun exportProjectZip(project: AdieProject, outFile: File): File {
+        writeFullProjectFiles(project, overwriteMainActivity = false)
         val root = File(projectsRoot, project.folderName)
         ZipOutputStream(outFile.outputStream().buffered()).use { zos ->
             root.walkTopDown().filter { it.isFile }.forEach { file ->
@@ -165,7 +171,7 @@ class ProjectStorage(private val context: Context) {
         return fallback
     }
 
-    private fun writeFullProjectFiles(project: AdieProject) {
+    private fun writeFullProjectFiles(project: AdieProject, overwriteMainActivity: Boolean) {
         val root = File(projectsRoot, project.folderName).apply { mkdirs() }
         File(root, "adie_project.json").writeText(encodeProject(project))
 
@@ -273,7 +279,11 @@ $permsXml
 </resources>
         """.trimIndent())
 
-        writeFile(project, "app/src/main/java/$pkgPath/MainActivity.kt", generateComposeMainActivity(project))
+        val mainPath = "app/src/main/java/$pkgPath/MainActivity.kt"
+        val mainFile = File(root, mainPath)
+        if (overwriteMainActivity || !mainFile.exists()) {
+            writeFile(project, mainPath, generateComposeMainActivity(project))
+        }
 
         if (project.template == ProjectTemplate.COMPOSE_NDK) {
             writeFile(project, "app/src/main/cpp/CMakeLists.txt", """

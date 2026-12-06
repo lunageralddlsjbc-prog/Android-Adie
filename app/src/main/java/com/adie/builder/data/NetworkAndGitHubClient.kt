@@ -43,10 +43,78 @@ class NetworkAndGitHubClient {
         }
     }
 
+    fun pushFolderCommit(
+        settings: AdieSettings,
+        targetFolder: String,
+        files: Map<String, String>,
+        commitMessage: String
+    ): Result<String> {
+        if (settings.githubToken.isBlank()) {
+            return Result.failure(IllegalStateException("GitHub PAT required in Settings to push edited project."))
+        }
+        val headers = mapOf(
+            "Authorization" to "Bearer ${settings.githubToken.trim()}",
+            "Accept" to "application/vnd.github+json",
+            "X-GitHub-Api-Version" to "2022-11-28"
+        )
+        val base = "https://api.github.com/repos/${settings.githubOwner}/${settings.githubRepo}"
+
+        val refRes = executeHttp("GET", "$base/git/ref/heads/${settings.githubBranch}", headers = headers)
+        if (refRes.statusCode !in 200..299) {
+            return Result.failure(IllegalStateException("Ref fetch failed (${refRes.statusCode}): ${refRes.body}"))
+        }
+        val headSha = JSONObject(refRes.body).getJSONObject("object").getString("sha")
+
+        val commitRes = executeHttp("GET", "$base/git/commits/$headSha", headers = headers)
+        if (commitRes.statusCode !in 200..299) {
+            return Result.failure(IllegalStateException("Commit fetch failed (${commitRes.statusCode})"))
+        }
+        val baseTreeSha = JSONObject(commitRes.body).getJSONObject("tree").getString("sha")
+
+        val treeArr = JSONArray()
+        files.forEach { (relPath, content) ->
+            treeArr.put(JSONObject().apply {
+                put("path", "$targetFolder/$relPath")
+                put("mode", "100644")
+                put("type", "blob")
+                put("content", content)
+            })
+        }
+        val treePayload = JSONObject().apply {
+            put("base_tree", baseTreeSha)
+            put("tree", treeArr)
+        }.toString()
+
+        val treeRes = executeHttp("POST", "$base/git/trees", body = treePayload, headers = headers, timeoutMs = 30000)
+        if (treeRes.statusCode !in 200..299) {
+            return Result.failure(IllegalStateException("Tree create failed (${treeRes.statusCode}): ${treeRes.body}"))
+        }
+        val newTreeSha = JSONObject(treeRes.body).getString("sha")
+
+        val newCommitPayload = JSONObject().apply {
+            put("message", commitMessage)
+            put("tree", newTreeSha)
+            put("parents", JSONArray().put(headSha))
+        }.toString()
+        val newCommitRes = executeHttp("POST", "$base/git/commits", body = newCommitPayload, headers = headers)
+        if (newCommitRes.statusCode !in 200..299) {
+            return Result.failure(IllegalStateException("Commit create failed (${newCommitRes.statusCode}): ${newCommitRes.body}"))
+        }
+        val newCommitSha = JSONObject(newCommitRes.body).getString("sha")
+
+        val patchPayload = JSONObject().apply { put("sha", newCommitSha) }.toString()
+        val patchRes = executeHttp("PATCH", "$base/git/refs/heads/${settings.githubBranch}", body = patchPayload, headers = headers)
+        return if (patchRes.statusCode in 200..299) {
+            Result.success("Pushed ${files.size} files to $targetFolder/ (commit ${newCommitSha.take(7)})")
+        } else {
+            Result.failure(IllegalStateException("Branch update failed (${patchRes.statusCode}): ${patchRes.body}"))
+        }
+    }
+
     fun triggerGitHubBuild(
         settings: AdieSettings,
         buildType: String,
-        targetProject: String = "standalone-camera"
+        targetProject: String = "custom-app"
     ): Result<String> {
         if (settings.githubToken.isBlank()) {
             return Result.failure(IllegalStateException("GitHub Personal Access Token is required in Settings."))
@@ -78,7 +146,7 @@ class NetworkAndGitHubClient {
 
     fun fetchLatestGitHubRun(
         settings: AdieSettings,
-        preferredArtifactName: String = "adie-pro-camera-verified-apk"
+        preferredArtifactName: String = "custom-app-verified-apk"
     ): Result<GitHubRunInfo?> {
         val headers = buildMap {
             put("Accept", "application/vnd.github+json")

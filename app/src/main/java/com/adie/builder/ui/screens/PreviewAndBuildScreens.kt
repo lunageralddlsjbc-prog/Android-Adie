@@ -35,8 +35,30 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipInputStream
+
+private fun isValidCompiledApk(file: File): Boolean {
+    return runCatching {
+        var hasManifest = false
+        var hasDex = false
+        ZipInputStream(file.inputStream().buffered()).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (entry.name == "AndroidManifest.xml") hasManifest = true
+                if (entry.name == "classes.dex") hasDex = true
+                if (hasManifest && hasDex) break
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        hasManifest && hasDex
+    }.getOrDefault(false)
+}
 
 private fun launchApkInstaller(context: Context, apkFile: File): String {
+    if (!isValidCompiledApk(apkFile)) {
+        return "ERROR: That file is a source/archive ZIP, NOT a compiled .apk! Unzip a GitHub artifact first or use 'Trigger CI Build' below to compile your code."
+    }
     if (!context.packageManager.canRequestPackageInstalls()) {
         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
             data = Uri.parse("package:${context.packageName}")
@@ -136,7 +158,7 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
     var pkgName by remember(project.id) { mutableStateOf(project.config.packageName) }
     var minSdk by remember(project.id) { mutableStateOf(project.config.minSdk.toString()) }
     var variant by remember { mutableStateOf("debug") }
-    var targetProj by remember { mutableStateOf("standalone-camera") }
+    var targetProj by remember { mutableStateOf("custom-app") }
     var localActionMsg by remember { mutableStateOf("") }
 
     val pickLocalApkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -179,7 +201,7 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         zip.inputStream().use { it.copyTo(out) }
                     }
-                    localActionMsg = "Saved source archive ${zip.name} (contains code, not compiled APK)."
+                    localActionMsg = "Saved source code ZIP ${zip.name} (to compile into .apk, tap 'Build & Compile APK' below)."
                 }.onFailure {
                     localActionMsg = "Save ZIP failed: ${it.message}"
                 }
@@ -199,10 +221,10 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
     LazyColumn(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             AdiePanel {
-                Text("LOCAL INSTALL & FILE EXPORT", color = AdieColors.EmeraldOk, fontSize = 12.sp)
+                Text("LOCAL INSTALL & SOURCE EXPORT", color = AdieColors.EmeraldOk, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdieCyberButton("Install Local APK", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.weight(1f)) {
-                        pickLocalApkLauncher.launch(arrayOf("*/*"))
+                    AdieCyberButton("Install .APK File", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.weight(1f)) {
+                        pickLocalApkLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
                     }
                     AdieCyberButton("Save Source ZIP", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
                         saveProjectZipLauncher.launch("${project.config.appName}-source.zip")
@@ -210,6 +232,53 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
                 }
                 if (localActionMsg.isNotBlank()) {
                     Text(localActionMsg, color = AdieColors.AmberWarn, fontSize = 11.sp)
+                }
+            }
+        }
+
+        item {
+            AdiePanel {
+                Text("COMPILE & INSTALL VIA GITHUB ACTIONS", color = AdieColors.CyanAccent, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = targetProj == "custom-app", onClick = { targetProj = "custom-app" }, label = { Text("My Edited App", fontSize = 11.sp) })
+                    FilterChip(selected = targetProj == "standalone-camera", onClick = { targetProj = "standalone-camera" }, label = { Text("Pro Camera", fontSize = 11.sp) })
+                    FilterChip(selected = targetProj == "android-adie", onClick = { targetProj = "android-adie" }, label = { Text("Adie IDE", fontSize = 11.sp) })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = variant == "debug", onClick = { variant = "debug" }, label = { Text("Debug APK") })
+                    FilterChip(selected = variant == "release", onClick = { variant = "release" }, label = { Text("Release APK") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdieCyberButton("Build & Compile APK", Icons.Rounded.Build, AdieColors.EmeraldOk, enabled = !state.isBusy, modifier = Modifier.weight(1f)) {
+                        vm.triggerCloudApkBuild(variant, targetProj)
+                    }
+                    AdieCyberButton("Refresh Status", Icons.Rounded.Refresh, modifier = Modifier.weight(1f)) {
+                        val artName = when (targetProj) {
+                            "android-adie" -> "android-adie-verified-apk"
+                            "standalone-camera" -> "adie-pro-camera-verified-apk"
+                            else -> "custom-app-verified-apk"
+                        }
+                        vm.pollGitHubBuildStatus(artName)
+                    }
+                }
+                state.gitHubRun?.let { run ->
+                    Text("Run #${run.runId}: ${run.status} (${run.conclusion})", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                    if (run.artifactId != null) {
+                        AdieCyberButton("Download Compiled APK (${run.artifactName})", Icons.Rounded.Download, AdieColors.EmeraldOk, modifier = Modifier.fillMaxWidth()) {
+                            vm.downloadLatestApkArtifact()
+                        }
+                    }
+                }
+                state.downloadedApk?.let { apk ->
+                    Text("Ready on device: ${apk.name} (${apk.length() / 1024} KB)", color = AdieColors.EmeraldOk, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AdieCyberButton("Install APK", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.weight(1f)) {
+                            localActionMsg = launchApkInstaller(context, apk)
+                        }
+                        AdieCyberButton("Save APK File", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
+                            saveApkToPhoneLauncher.launch(apk.name)
+                        }
+                    }
                 }
             }
         }
@@ -232,47 +301,6 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
                 }
                 AdieCyberButton("Save App Configuration", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.fillMaxWidth()) {
                     vm.updateConfig(project.config.copy(appName = appName, packageName = pkgName, minSdk = minSdk.toIntOrNull() ?: 26))
-                }
-            }
-        }
-
-        item {
-            AdiePanel {
-                Text("GITHUB ACTIONS REAL APK COMPILER", color = AdieColors.CyanAccent, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = targetProj == "standalone-camera", onClick = { targetProj = "standalone-camera" }, label = { Text("Adie Pro Camera (App)", fontSize = 11.sp) })
-                    FilterChip(selected = targetProj == "android-adie", onClick = { targetProj = "android-adie" }, label = { Text("Android Adie (IDE)", fontSize = 11.sp) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = variant == "debug", onClick = { variant = "debug" }, label = { Text("Debug APK") })
-                    FilterChip(selected = variant == "release", onClick = { variant = "release" }, label = { Text("Release APK") })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdieCyberButton("Trigger CI Build", Icons.Rounded.Build, AdieColors.EmeraldOk, enabled = !state.isBusy, modifier = Modifier.weight(1f)) {
-                        vm.triggerCloudApkBuild(variant, targetProj)
-                    }
-                    AdieCyberButton("Refresh CI Status", Icons.Rounded.Refresh, modifier = Modifier.weight(1f)) {
-                        vm.pollGitHubBuildStatus(if (targetProj == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk")
-                    }
-                }
-                state.gitHubRun?.let { run ->
-                    Text("Run #${run.runId}: ${run.status} (${run.conclusion})", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                    if (run.artifactId != null) {
-                        AdieCyberButton("Download Real Verified APK (${run.artifactName})", Icons.Rounded.Download, AdieColors.EmeraldOk, modifier = Modifier.fillMaxWidth()) {
-                            vm.downloadLatestApkArtifact()
-                        }
-                    }
-                }
-                state.downloadedApk?.let { apk ->
-                    Text("Ready on device: ${apk.name} (${apk.length() / 1024} KB)", color = AdieColors.EmeraldOk, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AdieCyberButton("Install APK", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.weight(1f)) {
-                            localActionMsg = launchApkInstaller(context, apk)
-                        }
-                        AdieCyberButton("Save APK File", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
-                            saveApkToPhoneLauncher.launch(apk.name)
-                        }
-                    }
                 }
             }
         }
