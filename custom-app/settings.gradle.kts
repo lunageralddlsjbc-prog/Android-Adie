@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AdieStarterApp"
+rootProject.name = "PhotoEnhancer"
 include(":app")

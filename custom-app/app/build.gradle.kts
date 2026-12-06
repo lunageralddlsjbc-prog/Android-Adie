@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.adie.adiestarterapp"
+    namespace = "com.adie.photoenhancer"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.adie.adiestarterapp"
+        applicationId = "com.adie.photoenhancer"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
