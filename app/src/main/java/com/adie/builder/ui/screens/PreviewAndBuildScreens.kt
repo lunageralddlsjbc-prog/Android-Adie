@@ -1,6 +1,8 @@
 package com.adie.builder.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +28,7 @@ import com.adie.builder.ui.components.AdiePanel
 import com.adie.builder.ui.theme.AdieColors
 import com.adie.builder.viewmodel.AdieUiState
 import com.adie.builder.viewmodel.AdieViewModel
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -114,6 +117,61 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
     var minSdk by remember(project.id) { mutableStateOf(project.config.minSdk.toString()) }
     var variant by remember { mutableStateOf("debug") }
     var targetProj by remember { mutableStateOf("standalone-camera") }
+    var localActionMsg by remember { mutableStateOf("") }
+
+    val pickLocalApkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val cachedApk = File(context.cacheDir, "local_install.apk")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    cachedApk.outputStream().use { output -> input.copyTo(output) }
+                }
+                val fileUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cachedApk)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(fileUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                localActionMsg = "Launched installer for selected local APK."
+            }.onFailure {
+                localActionMsg = "Local APK install error: ${it.message}"
+            }
+        }
+    }
+
+    val saveApkToPhoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+    ) { uri ->
+        val src = state.downloadedApk
+        if (uri != null && src != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { it.copyTo(out) }
+                }
+                localActionMsg = "Saved ${src.name} to chosen device folder."
+            }.onFailure {
+                localActionMsg = "Save APK failed: ${it.message}"
+            }
+        }
+    }
+
+    val saveProjectZipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            val zip = vm.exportActiveProjectZip()
+            if (zip != null) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        zip.inputStream().use { it.copyTo(out) }
+                    }
+                    localActionMsg = "Saved project archive ${zip.name}."
+                }.onFailure {
+                    localActionMsg = "Save ZIP failed: ${it.message}"
+                }
+            }
+        }
+    }
 
     val availablePerms = listOf(
         "android.permission.INTERNET",
@@ -125,6 +183,23 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
     )
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            AdiePanel {
+                Text("LOCAL INSTALL & FILE EXPORT", color = AdieColors.EmeraldOk, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdieCyberButton("Install Local APK", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.weight(1f)) {
+                        pickLocalApkLauncher.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+                    }
+                    AdieCyberButton("Save Project ZIP", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
+                        saveProjectZipLauncher.launch("${project.config.appName}.zip")
+                    }
+                }
+                if (localActionMsg.isNotBlank()) {
+                    Text(localActionMsg, color = AdieColors.EmeraldOk, fontSize = 11.sp)
+                }
+            }
+        }
+
         item {
             AdiePanel {
                 Text("ANDROID APP & PERMISSIONS CONFIG", color = AdieColors.CyanAccent, fontSize = 12.sp)
@@ -176,13 +251,18 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
                 }
                 state.downloadedApk?.let { apk ->
                     Text("Ready on device: ${apk.name} (${apk.length() / 1024} KB)", color = AdieColors.EmeraldOk, fontSize = 12.sp)
-                    AdieCyberButton("Install APK on Infinix Hot 60i", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.fillMaxWidth()) {
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AdieCyberButton("Install APK", Icons.Rounded.GetApp, AdieColors.CyanAccent, modifier = Modifier.weight(1f)) {
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
                         }
-                        context.startActivity(intent)
+                        AdieCyberButton("Save APK File", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
+                            saveApkToPhoneLauncher.launch(apk.name)
+                        }
                     }
                 }
             }

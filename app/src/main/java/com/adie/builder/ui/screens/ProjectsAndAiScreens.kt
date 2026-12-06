@@ -28,9 +28,26 @@ fun ProjectsScreen(state: AdieUiState, vm: AdieViewModel) {
     var newName by remember { mutableStateOf("") }
     var renameText by remember { mutableStateOf(state.activeProject?.config?.appName.orEmpty()) }
     var selectedTemplate by remember { mutableStateOf(ProjectTemplate.COMPOSE_NDK) }
+    var saveFeedback by remember { mutableStateOf("") }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importZip(uri, "ImportedZip.zip")
+    }
+
+    val saveZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            val zip = vm.exportActiveProjectZip()
+            if (zip != null) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        zip.inputStream().use { it.copyTo(out) }
+                    }
+                    saveFeedback = "Saved ${zip.name} to selected folder."
+                }.onFailure {
+                    saveFeedback = "Save error: ${it.message}"
+                }
+            }
+        }
     }
 
     LazyColumn(
@@ -71,7 +88,7 @@ fun ProjectsScreen(state: AdieUiState, vm: AdieViewModel) {
         state.activeProject?.let { active ->
             item {
                 AdiePanel {
-                    Text("ACTIVE PROJECT OPERATIONS: ${active.config.appName}", color = AdieColors.EmeraldOk, fontSize = 12.sp)
+                    Text("ACTIVE PROJECT: ${active.config.appName}", color = AdieColors.EmeraldOk, fontSize = 12.sp)
                     OutlinedTextField(
                         value = renameText,
                         onValueChange = { renameText = it },
@@ -86,7 +103,12 @@ fun ProjectsScreen(state: AdieUiState, vm: AdieViewModel) {
                         AdieCyberButton("Duplicate", Icons.Rounded.ContentCopy, modifier = Modifier.weight(1f)) {
                             vm.duplicateActiveProject()
                         }
-                        AdieCyberButton("Export ZIP", Icons.Rounded.Share, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AdieCyberButton("Save ZIP File", Icons.Rounded.Save, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
+                            saveZipLauncher.launch("${active.config.appName}.zip")
+                        }
+                        AdieCyberButton("Share ZIP", Icons.Rounded.Share, modifier = Modifier.weight(1f)) {
                             val zip = vm.exportActiveProjectZip()
                             if (zip != null) {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
@@ -94,9 +116,12 @@ fun ProjectsScreen(state: AdieUiState, vm: AdieViewModel) {
                                     type = "application/zip"
                                     putExtra(Intent.EXTRA_STREAM, uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }, "Export Android Project ZIP"))
+                                }, "Share Android Project ZIP"))
                             }
                         }
+                    }
+                    if (saveFeedback.isNotBlank()) {
+                        Text(saveFeedback, color = AdieColors.EmeraldOk, fontSize = 11.sp)
                     }
                 }
             }
