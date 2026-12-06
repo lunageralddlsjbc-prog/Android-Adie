@@ -1,0 +1,96 @@
+name: Android Adie CI Build & Verify
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'APK Build Variant (debug or release)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-35
+            build-tools;35.0.0
+            ndk;27.0.12077973
+            cmake;3.22.1
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Run Kotlin Unit Tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Run Android Lint & Manifest Validation
+        run: gradle lintDebug --no-daemon --stacktrace
+
+      - name: Compile NDK + Kotlin + Compose APK
+        run: |
+          VARIANT="${{ github.event.inputs.build_type || 'debug' }}"
+          if [ "$VARIANT" = "release" ] && [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
+            gradle assembleRelease --no-daemon --stacktrace \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
+              -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
+              -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
+
+      - name: Final APK Validation Gate
+        run: |
+          APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: APK file was not generated or is empty!"
+            exit 1
+          fi
+          echo "Validating APK: $APK_PATH"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | head -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
+          "$AAPT2" dump badging "$APK_PATH" | head -n 10
+          PKG=$("$AAPT2" dump badging "$APK_PATH" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
+          if [ "$PKG" != "com.adie.builder" ]; then
+            echo "ERROR: Unexpected package name: $PKG"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$APK_PATH"
+          echo "APK_VERIFIED=true" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Android Adie Build Verified" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Package: \`$PKG\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Size: $(du -h "$APK_PATH" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Verified APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-adie-verified-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
