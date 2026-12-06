@@ -1,5 +1,9 @@
 package com.adie.builder
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -34,11 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.adie.builder.camera.ui.ProCameraRoot
-import com.adie.builder.camera.ui.missingCameraPermissions
-import com.adie.builder.camera.ui.requiredCameraAppPermissions
 import com.adie.builder.model.IssueSeverity
 import com.adie.builder.model.NavSection
 import com.adie.builder.ui.components.AdieBuildActionButton
@@ -56,21 +58,36 @@ class MainActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
 
             AdieTheme(darkTheme = state.settings.darkTheme) {
-                when {
-                    state.showDashboard -> AdieBentoDashboard(vm = vm, state = state)
-                    state.activeSection == NavSection.PRO_CAMERA -> {
-                        BackHandler { vm.openDashboard() }
-                        ProCameraRoot(onExitToHub = { vm.openDashboard() })
-                    }
-                    else -> {
-                        BackHandler { vm.openDashboard() }
-                        AdieWorkspaceScaffold(vm = vm, state = state)
-                    }
+                if (state.showDashboard) {
+                    AdieBentoDashboard(vm = vm, state = state)
+                } else {
+                    BackHandler { vm.openDashboard() }
+                    AdieWorkspaceScaffold(vm = vm, state = state)
                 }
             }
         }
     }
 }
+
+private fun requiredIdePermissions(): List<String> = buildList {
+    add(Manifest.permission.CAMERA)
+    add(Manifest.permission.RECORD_AUDIO)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        add(Manifest.permission.READ_MEDIA_IMAGES)
+        add(Manifest.permission.READ_MEDIA_VIDEO)
+        add(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+        add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+            add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+}
+
+private fun findMissingIdePermissions(context: Context): List<String> =
+    requiredIdePermissions().filter {
+        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+    }
 
 private data class BentoTileSpec(
     val section: NavSection,
@@ -82,11 +99,11 @@ private data class BentoTileSpec(
 @Composable
 fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
     val context = LocalContext.current
-    var missingPerms by remember { mutableStateOf(missingCameraPermissions(context)) }
+    var missingPerms by remember { mutableStateOf(findMissingIdePermissions(context)) }
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        missingPerms = missingCameraPermissions(context)
+        missingPerms = findMissingIdePermissions(context)
     }
 
     val tiles = remember {
@@ -145,7 +162,7 @@ fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
                                 border = BorderStroke(1.dp, AdieColors.StatusGreenText.copy(alpha = 0.35f))
                             ) {
                                 Text(
-                                    text = "NDK + Pro Camera",
+                                    text = "NDK + Compose IDE",
                                     color = AdieColors.StatusGreenText,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
@@ -158,7 +175,7 @@ fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { permLauncher.launch(requiredCameraAppPermissions().toTypedArray()) },
+                                    .clickable { permLauncher.launch(requiredIdePermissions().toTypedArray()) },
                                 color = Color(0xFF2D210B),
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, AdieColors.AmberWarn.copy(alpha = 0.6f))
@@ -170,34 +187,11 @@ fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
                                 ) {
                                     Icon(Icons.Rounded.Warning, contentDescription = "Permissions", tint = AdieColors.AmberWarn, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = "${missingPerms.size} permission(s) needed (Camera, Mic, Storage, Alerts) — Tap to Grant",
+                                        text = "${missingPerms.size} permission(s) needed (Storage, Camera, Mic, Alerts) — Tap to Grant",
                                         color = AdieColors.AmberWarn,
                                         fontSize = 11.sp,
                                         modifier = Modifier.weight(1f)
                                     )
-                                }
-                            }
-                        }
-
-                        // Featured Pro Camera Launcher Card
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { vm.selectSection(NavSection.PRO_CAMERA) },
-                            color = Color(0xFF1A2234),
-                            border = BorderStroke(1.dp, AdieColors.CyanAccent.copy(alpha = 0.45f)),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.CameraAlt, contentDescription = "Pro Camera", tint = AdieColors.CyanAccent, modifier = Modifier.size(28.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Pro Camera System", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    Text("Computational NDK Photo, Video, Night, Portrait, Gallery & Editor", fontSize = 11.sp, color = AdieColors.TextMuted)
                                 }
                             }
                         }
@@ -261,12 +255,12 @@ fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
                         }
 
                         AdieBuildActionButton(
-                            label = "BUILD APK",
+                            label = "BUILD STANDALONE PRO CAMERA APK",
                             icon = Icons.Rounded.Build,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !state.isBusy
                         ) {
-                            vm.triggerCloudApkBuild("debug")
+                            vm.triggerCloudApkBuild("debug", "standalone-camera")
                         }
                     }
                 }
@@ -288,7 +282,7 @@ private fun BentoCardTile(
 
     Surface(
         modifier = modifier
-            .heightIn(min = 112.dp)
+            .heightIn(min = 114.dp)
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
             .clickable(interactionSource = interaction, indication = null) {
@@ -360,7 +354,7 @@ fun AdieWorkspaceScaffold(vm: AdieViewModel, state: AdieUiState) {
                                 icon = Icons.Rounded.Build,
                                 enabled = !state.isBusy
                             ) {
-                                vm.triggerCloudApkBuild("debug")
+                                vm.triggerCloudApkBuild("debug", "standalone-camera")
                             }
                         }
                     }
@@ -410,7 +404,6 @@ fun AdieWorkspaceScaffold(vm: AdieViewModel, state: AdieUiState) {
                 NavSection.APK_BUILDER -> ApkBuilderScreen(state, vm)
                 NavSection.BUILD_HISTORY -> BuildHistoryScreen(state)
                 NavSection.SETTINGS -> SettingsScreen(state, vm)
-                NavSection.PRO_CAMERA -> ProCameraRoot(onExitToHub = { vm.openDashboard() })
             }
         }
     }
