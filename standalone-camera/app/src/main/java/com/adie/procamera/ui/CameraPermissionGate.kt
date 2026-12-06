@@ -1,4 +1,4 @@
-package com.adie.builder.camera.ui
+package com.adie.procamera.ui
 
 import android.Manifest
 import android.content.Context
@@ -16,9 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,8 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.adie.builder.ui.components.AdieCyberButton
-import com.adie.builder.ui.theme.AdieColors
 
 fun requiredCameraAppPermissions(): List<String> = buildList {
     add(Manifest.permission.CAMERA)
@@ -66,48 +62,57 @@ fun CameraPermissionGate(content: @Composable (missingOptionalWarnings: List<Str
     }
 
     LaunchedEffect(Unit) {
-        if (missing.isNotEmpty()) {
-            launcher.launch(missing.toTypedArray())
-        }
+        if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
 
     val cameraGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     val warnings = remember(missing) {
         missing.mapNotNull { perm ->
             when (perm) {
-                Manifest.permission.RECORD_AUDIO -> "Microphone denied: Video will record without audio."
-                Manifest.permission.POST_NOTIFICATIONS -> "Notifications denied: Build/export alerts muted."
+                Manifest.permission.RECORD_AUDIO -> "Microphone denied: Video records silently."
+                Manifest.permission.POST_NOTIFICATIONS -> "Notifications denied: Processing alerts muted."
                 Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_EXTERNAL_STORAGE ->
-                    "Storage/Media denied: Gallery browsing of older media restricted."
+                    "Storage/Media denied: Older gallery items hidden."
                 else -> null
             }
         }
     }
 
     if (!cameraGranted) {
-        Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-            Surface(
-                color = AdieColors.SlateSurface,
-                border = BorderStroke(1.dp, AdieColors.AmberWarn),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Warning, contentDescription = "Warning", tint = AdieColors.AmberWarn)
-                        Text("Camera & Media Permissions Required", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
-                    }
-                    Text(
-                        "Android Adie Pro Camera needs Camera, Microphone, Storage/Media, and Notifications permissions to capture photos, record video, and alert you when processing completes.",
-                        fontSize = 13.sp,
-                        color = AdieColors.TextMuted
-                    )
-                    AdieCyberButton("Grant Permissions", Icons.Rounded.CameraAlt, AdieColors.EmeraldOk, modifier = Modifier.fillMaxWidth()) {
-                        launcher.launch(requiredCameraAppPermissions().toTypedArray())
-                    }
-                    AdieCyberButton("Open Android App Settings", Icons.Rounded.Settings, AdieColors.CyanAccent, modifier = Modifier.fillMaxWidth()) {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        })
+        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090A0F)) {
+            Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                Surface(
+                    color = Color(0xFF141620),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Warning, contentDescription = "Warning", tint = Color(0xFFF59E0B))
+                            Text("Camera & Media Permissions Needed", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+                        }
+                        Text(
+                            "Adie Pro Camera requires Camera, Microphone, Media Storage, and Notification permissions to capture photos, record video, and save to your gallery.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                        Button(onClick = { launcher.launch(requiredCameraAppPermissions().toTypedArray()) }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Grant Permissions")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                })
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open App Settings")
+                        }
                     }
                 }
             }

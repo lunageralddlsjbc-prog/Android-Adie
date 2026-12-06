@@ -1,4 +1,4 @@
-package com.adie.builder.camera.ui
+package com.adie.procamera.ui
 
 import android.view.KeyEvent
 import androidx.camera.view.PreviewView
@@ -38,15 +38,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.adie.builder.camera.model.*
-import com.adie.builder.camera.viewmodel.CameraSubPage
-import com.adie.builder.camera.viewmodel.ProCameraUiState
-import com.adie.builder.camera.viewmodel.ProCameraViewModel
-import com.adie.builder.ui.theme.AdieColors
+import com.adie.procamera.model.*
+import com.adie.procamera.viewmodel.CameraSubPage
+import com.adie.procamera.viewmodel.ProCameraUiState
+import com.adie.procamera.viewmodel.ProCameraViewModel
 import java.util.Locale
 
 @Composable
-fun ProCameraRoot(onExitToHub: () -> Unit) {
+fun ProCameraRoot() {
     val vm: ProCameraViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
 
@@ -57,7 +56,7 @@ fun ProCameraRoot(onExitToHub: () -> Unit) {
 
     CameraPermissionGate { permissionWarnings ->
         when (state.subPage) {
-            CameraSubPage.VIEWFINDER -> ProViewfinderView(state, vm, permissionWarnings, onExitToHub)
+            CameraSubPage.VIEWFINDER -> ProViewfinderView(state, vm, permissionWarnings)
             CameraSubPage.GALLERY -> CameraGalleryScreen(state, vm)
             CameraSubPage.EDITOR -> CameraPhotoEditorScreen(state, vm)
             CameraSubPage.SETTINGS -> CameraSettingsScreen(state, vm)
@@ -70,8 +69,7 @@ fun ProCameraRoot(onExitToHub: () -> Unit) {
 private fun ProViewfinderView(
     state: ProCameraUiState,
     vm: ProCameraViewModel,
-    permissionWarnings: List<String>,
-    onExitToHub: () -> Unit
+    permissionWarnings: List<String>
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -107,7 +105,6 @@ private fun ProViewfinderView(
                 } else false
             }
     ) {
-        // Full-Screen CameraX Preview
         AndroidView(
             factory = { previewView },
             modifier = Modifier
@@ -120,7 +117,6 @@ private fun ProViewfinderView(
                 }
         )
 
-        // 3x3 Grid & Horizon Level Overlay
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (state.settings.showGrid) {
                 val gridColor = Color.White.copy(alpha = 0.22f)
@@ -148,13 +144,12 @@ private fun ProViewfinderView(
             }
         }
 
-        // Top Bar Controls (iPhone 17 Pro Max Minimalist Header)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .background(Color.Black.copy(alpha = 0.48f))
+                .background(Color.Black.copy(alpha = 0.50f))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -163,59 +158,25 @@ private fun ProViewfinderView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onExitToHub) {
-                    Icon(Icons.Rounded.GridView, contentDescription = "Hub", tint = Color.White)
-                }
-
-                // Flash
-                TopPillButton(
-                    text = state.flashOption.label,
-                    active = state.flashOption != FlashOption.OFF,
-                    onClick = { vm.cycleFlash() }
-                )
-
-                // EV Slider toggle
-                TopPillButton(
-                    text = String.format(Locale.US, "EV %+.1f", state.evDisplayValue),
-                    active = showEvSlider || state.exposureIndex != 0,
-                    onClick = { showEvSlider = !showEvSlider }
-                )
-
-                // Styles toggle
-                TopPillButton(
-                    text = state.style.label,
-                    active = showStyleBar || state.style != PhotographicStyle.STANDARD,
-                    onClick = { showStyleBar = !showStyleBar }
-                )
-
-                // Hardware Info
+                TopPillButton(state.flashOption.label, state.flashOption != FlashOption.OFF) { vm.cycleFlash() }
+                TopPillButton(String.format(Locale.US, "EV %+.1f", state.evDisplayValue), showEvSlider || state.exposureIndex != 0) { showEvSlider = !showEvSlider }
+                TopPillButton(state.style.label, showStyleBar || state.style != PhotographicStyle.STANDARD) { showStyleBar = !showStyleBar }
                 IconButton(onClick = { vm.selectSubPage(CameraSubPage.HARDWARE_REPORT) }) {
-                    Icon(Icons.Rounded.Info, contentDescription = "Hardware Info", tint = AdieColors.CyanAccent)
+                    Icon(Icons.Rounded.Info, contentDescription = "Hardware Info", tint = Color(0xFF22D3EE))
                 }
-
-                // Settings
                 IconButton(onClick = { vm.selectSubPage(CameraSubPage.SETTINGS) }) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Camera Settings", tint = Color.White)
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White)
                 }
             }
 
             if (permissionWarnings.isNotEmpty()) {
-                Text(
-                    text = "⚠ ${permissionWarnings.first()}",
-                    color = AdieColors.AmberWarn,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
+                Text("⚠ ${permissionWarnings.first()}", color = Color(0xFFF59E0B), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
             }
 
             if (state.isRecording) {
                 val mins = state.recordingSeconds / 60
                 val secs = state.recordingSeconds % 60
-                Surface(
-                    color = Color(0xFFDC2626),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
+                Surface(color = Color(0xFFDC2626), shape = RoundedCornerShape(50), modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text(
                         text = String.format(Locale.US, "● REC %02d:%02d", mins, secs),
                         color = Color.White,
@@ -237,10 +198,7 @@ private fun ProViewfinderView(
 
             if (showEvSlider) {
                 var sliderVal by remember(state.exposureIndex) { mutableFloatStateOf(0f) }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("EV", color = Color(0xFFFACC15), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Slider(
                         value = sliderVal,
@@ -255,16 +213,9 @@ private fun ProViewfinderView(
             }
 
             if (showStyleBar) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PhotographicStyle.entries.forEach { st ->
-                        FilterChip(
-                            selected = state.style == st,
-                            onClick = { vm.selectStyle(st) },
-                            label = { Text(st.label, fontSize = 11.sp) }
-                        )
+                        FilterChip(selected = state.style == st, onClick = { vm.selectStyle(st) }, label = { Text(st.label, fontSize = 11.sp) })
                     }
                 }
             }
@@ -275,52 +226,32 @@ private fun ProViewfinderView(
                     val w = size.width / state.histogramBins.size
                     state.histogramBins.forEachIndexed { idx, v ->
                         val h = (v.toFloat() / maxBin) * size.height
-                        drawRect(
-                            color = Color.White.copy(alpha = 0.65f),
-                            topLeft = Offset(idx * w, size.height - h),
-                            size = androidx.compose.ui.geometry.Size(w * 0.85f, h)
-                        )
+                        drawRect(Color.White.copy(alpha = 0.65f), Offset(idx * w, size.height - h), androidx.compose.ui.geometry.Size(w * 0.85f, h))
                     }
                 }
             }
         }
 
         if (state.countdownRemaining > 0) {
-            Text(
-                text = "${state.countdownRemaining}",
-                color = Color.White,
-                fontSize = 72.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.Center)
-            )
+            Text("${state.countdownRemaining}", color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
 
         state.cameraBindError?.let { err ->
-            Text(
-                text = err,
-                color = AdieColors.CrimsonErr,
-                modifier = Modifier.align(Alignment.Center).padding(20.dp)
-            )
+            Text(err, color = Color(0xFFEF4444), modifier = Modifier.align(Alignment.Center).padding(20.dp))
         }
 
-        // Bottom Camera Control Dock (Zoom Selector + Mode Dial + Shutter + Gallery + Lens Flip)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .background(Color.Black.copy(alpha = 0.65f))
+                .background(Color.Black.copy(alpha = 0.68f))
                 .padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Dynamic Zoom Selector (clearly marking Optical vs Digital)
             val stops = state.hardwareReport?.availableZoomStops ?: listOf(ZoomStop(1f, "1x", true, "Optical"))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 stops.forEach { stop ->
                     val selected = kotlin.math.abs(state.currentZoomRatio - stop.factor) < 0.25f
                     Surface(
@@ -340,11 +271,7 @@ private fun ProViewfinderView(
                 }
             }
 
-            // Camera Mode Selector
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CameraCaptureMode.entries.forEach { m ->
                     val selected = state.mode == m
                     Text(
@@ -357,13 +284,11 @@ private fun ProViewfinderView(
                 }
             }
 
-            // Shutter Row
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Gallery Button
                 Surface(
                     modifier = Modifier.size(48.dp).clickable { vm.selectSubPage(CameraSubPage.GALLERY) },
                     shape = RoundedCornerShape(10.dp),
@@ -375,11 +300,7 @@ private fun ProViewfinderView(
                     }
                 }
 
-                // Animated Shutter Button
-                val isVideoMode = state.mode in listOf(
-                    CameraCaptureMode.VIDEO, CameraCaptureMode.SLO_MO,
-                    CameraCaptureMode.TIME_LAPSE, CameraCaptureMode.CINEMATIC
-                )
+                val isVideoMode = state.mode in listOf(CameraCaptureMode.VIDEO, CameraCaptureMode.SLO_MO, CameraCaptureMode.TIME_LAPSE, CameraCaptureMode.CINEMATIC)
                 val shutterScale by animateFloatAsState(if (state.isCapturing) 0.88f else 1f, label = "shutter")
                 Box(
                     modifier = Modifier
@@ -398,7 +319,6 @@ private fun ProViewfinderView(
                     )
                 }
 
-                // Front / Rear Camera Switch
                 Surface(
                     modifier = Modifier.size(48.dp).clickable { vm.toggleFrontBackCamera() },
                     shape = CircleShape,

@@ -15,6 +15,15 @@ on:
         options:
           - debug
           - release
+      target_project:
+        description: 'Project to Build'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - standalone-camera
+          - android-adie
 
 permissions:
   contents: read
@@ -42,14 +51,10 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Run Kotlin Unit Tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
-
-      - name: Run Android Lint & Manifest Validation
-        run: gradle lintDebug --no-daemon --stacktrace
-
-      - name: Compile NDK + Kotlin + Compose APK
+      - name: Build & Verify Android Adie IDE
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.target_project == 'both' || github.event.inputs.target_project == 'android-adie' }}
         run: |
+          gradle testDebugUnitTest lintDebug --no-daemon --stacktrace
           VARIANT="${{ github.event.inputs.build_type || 'debug' }}"
           if [ "$VARIANT" = "release" ] && [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
@@ -61,33 +66,49 @@ jobs:
           else
             gradle assembleDebug --no-daemon --stacktrace
           fi
-
-      - name: Final APK Validation Gate
-        run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
-            echo "ERROR: APK file was not generated or is empty!"
-            exit 1
-          fi
-          echo "Validating APK: $APK_PATH"
           AAPT2=$(find "$SDK_DIR/build-tools" -name aapt2 | head -n 1)
           APKSIGNER=$(find "$SDK_DIR/build-tools" -name apksigner | head -n 1)
-          "$AAPT2" dump badging "$APK_PATH" | head -n 10
           PKG=$("$AAPT2" dump badging "$APK_PATH" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
-          if [ "$PKG" != "com.adie.builder" ]; then
-            echo "ERROR: Unexpected package name: $PKG"
-            exit 1
-          fi
+          [ "$PKG" = "com.adie.builder" ]
           "$APKSIGNER" verify --verbose "$APK_PATH"
-          echo "APK_VERIFIED=true" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Android Adie Build Verified" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Package: \`$PKG\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Size: $(du -h "$APK_PATH" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Verified APK Artifact
+      - name: Upload Android Adie IDE APK
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.target_project == 'both' || github.event.inputs.target_project == 'android-adie' }}
         uses: actions/upload-artifact@v4
         with:
           name: android-adie-verified-apk
           path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Build & Verify Standalone Adie Pro Camera
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.target_project == 'both' || github.event.inputs.target_project == 'standalone-camera' }}
+        run: |
+          gradle -p standalone-camera testDebugUnitTest lintDebug --no-daemon --stacktrace
+          VARIANT="${{ github.event.inputs.build_type || 'debug' }}"
+          if [ "$VARIANT" = "release" ] && [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > standalone-camera/app/release.keystore
+            gradle -p standalone-camera assembleRelease --no-daemon --stacktrace \
+              -Pandroid.injected.signing.store.file="$(pwd)/standalone-camera/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
+              -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
+              -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
+          else
+            gradle -p standalone-camera assembleDebug --no-daemon --stacktrace
+          fi
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          CAM_APK=$(find standalone-camera/app/build/outputs/apk -name "*.apk" | head -n 1)
+          AAPT2=$(find "$SDK_DIR/build-tools" -name aapt2 | head -n 1)
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name apksigner | head -n 1)
+          PKG=$("$AAPT2" dump badging "$CAM_APK" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
+          [ "$PKG" = "com.adie.procamera" ]
+          "$APKSIGNER" verify --verbose "$CAM_APK"
+
+      - name: Upload Standalone Adie Pro Camera APK
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.target_project == 'both' || github.event.inputs.target_project == 'standalone-camera' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: adie-pro-camera-verified-apk
+          path: standalone-camera/app/build/outputs/apk/**/*.apk
           if-no-files-found: error

@@ -1,4 +1,4 @@
-package com.adie.builder.camera.sensors
+package com.adie.procamera.sensors
 
 import android.content.Context
 import android.hardware.Sensor
@@ -51,10 +51,7 @@ class CameraMotionMonitor(context: Context) : SensorEventListener {
                 val wy = event.values[1]
                 val wz = event.values[2]
                 val mag = sqrt(wx * wx + wy * wy + wz * wz)
-                _telemetry.value = _telemetry.value.copy(
-                    shakeMagnitude = mag,
-                    isSteady = mag < 0.25f
-                )
+                _telemetry.value = _telemetry.value.copy(shakeMagnitude = mag, isSteady = mag < 0.25f)
             }
         }
     }

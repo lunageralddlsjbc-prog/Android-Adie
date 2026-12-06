@@ -1,4 +1,4 @@
-package com.adie.builder.camera.viewmodel
+package com.adie.procamera.viewmodel
 
 import android.Manifest
 import android.app.Application
@@ -26,11 +26,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewModelScope
-import com.adie.builder.camera.hardware.CameraHardwareInspector
-import com.adie.builder.camera.model.*
-import com.adie.builder.camera.processing.ComputationalPhotoEngine
-import com.adie.builder.camera.sensors.CameraMotionMonitor
-import com.adie.builder.camera.sensors.MotionTelemetry
+import com.adie.procamera.hardware.CameraHardwareInspector
+import com.adie.procamera.model.*
+import com.adie.procamera.processing.ComputationalPhotoEngine
+import com.adie.procamera.sensors.CameraMotionMonitor
+import com.adie.procamera.sensors.MotionTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +38,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,7 +70,7 @@ data class ProCameraUiState(
     val isCapturing: Boolean = false,
     val countdownRemaining: Int = 0,
     val lastCapturedUri: Uri? = null,
-    val statusNotice: String = "Camera initializing...",
+    val statusNotice: String = "Initializing Pro Camera...",
     val hardwareReport: HardwareCapabilitiesReport? = null,
     val settings: CameraSettingsState = CameraSettingsState(),
     val telemetry: MotionTelemetry = MotionTelemetry(),
@@ -87,7 +86,7 @@ data class ProCameraUiState(
 )
 
 class ProCameraViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = application.getSharedPreferences("adie_camera_prefs", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences("adie_procam_prefs", Context.MODE_PRIVATE)
     private val inspector = CameraHardwareInspector(application)
     private val photoEngine = ComputationalPhotoEngine(application)
     private val motionMonitor = CameraMotionMonitor(application)
@@ -124,13 +123,8 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         refreshGallery()
     }
 
-    fun startSensors() {
-        motionMonitor.start()
-    }
-
-    fun stopSensors() {
-        motionMonitor.stop()
-    }
+    fun startSensors() = motionMonitor.start()
+    fun stopSensors() = motionMonitor.stop()
 
     override fun onCleared() {
         super.onCleared()
@@ -188,10 +182,15 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             )
 
-        // Apply Camera2Interop hardware controls safely when supported
         runCatching {
             val extPreview = Camera2Interop.Extender(previewBuilder)
             val extCapture = Camera2Interop.Extender(captureBuilder)
+
+            // Face-priority metering prevents dark faces against bright backgrounds
+            extPreview.setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
+            extPreview.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY)
+            extCapture.setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
+            extCapture.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY)
 
             if (st.settings.videoStabilization && lensSpec?.hasEis == true) {
                 extPreview.setCaptureRequestOption(
@@ -208,10 +207,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             if (st.mode in listOf(CameraCaptureMode.VIDEO, CameraCaptureMode.SLO_MO) &&
                 st.settings.videoFps >= 60 && lensSpec?.supports60Fps == true
             ) {
-                extPreview.setCaptureRequestOption(
-                    CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                    Range(60, 60)
-                )
+                extPreview.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(60, 60))
             }
             if (st.settings.manualIso > 0 && lensSpec?.isoRange != null) {
                 val iso = st.settings.manualIso.coerceIn(lensSpec.isoRange.first, lensSpec.isoRange.last)
@@ -219,9 +215,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        val preview = previewBuilder.build().also {
-            it.surfaceProvider = previewView.surfaceProvider
-        }
+        val preview = previewBuilder.build().also { it.surfaceProvider = previewView.surfaceProvider }
         val capture = captureBuilder.build()
 
         val targetQuality = when (st.settings.videoQuality) {
@@ -239,8 +233,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             .build()
         analysis.setAnalyzer(cameraExecutor) { image ->
             if (_state.value.settings.showHistogram) {
-                val bins = computeFastYHistogram(image)
-                _state.update { it.copy(histogramBins = bins) }
+                _state.update { it.copy(histogramBins = computeFastYHistogram(image)) }
             }
             image.close()
         }
@@ -249,7 +242,6 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         val camera = runCatching {
             provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, video, analysis)
         }.getOrElse {
-            // Fallback without ImageAnalysis if device stream limit is tight
             provider.unbindAll()
             provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, video)
         }
@@ -259,8 +251,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         videoCapture = video
 
         camera.cameraControl.enableTorch(st.flashOption == FlashOption.TORCH && lensSpec?.hasFlash == true)
-        val clampedZoom = st.currentZoomRatio.coerceIn(lensSpec?.minZoomRatio ?: 1f, lensSpec?.maxZoomRatio ?: 4f)
-        camera.cameraControl.setZoomRatio(clampedZoom)
+        camera.cameraControl.setZoomRatio(st.currentZoomRatio.coerceIn(lensSpec?.minZoomRatio ?: 1f, lensSpec?.maxZoomRatio ?: 4f))
 
         _state.update { it.copy(cameraBindError = null) }
     }
@@ -297,17 +288,15 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 mode = mode,
                 statusNotice = when (mode) {
-                    CameraCaptureMode.NIGHT -> "Night Mode • Multi-pass low-light enhancement"
-                    CameraCaptureMode.PORTRAIT -> "Portrait Mode • Software depth bokeh"
-                    CameraCaptureMode.MACRO -> "Macro Assist • Closest focus + micro-sharpening"
+                    CameraCaptureMode.NIGHT -> "Night Mode • 3-Frame Burst + NDK Dehaze"
+                    CameraCaptureMode.PORTRAIT -> "Portrait Mode • Face-Aware Bokeh"
+                    CameraCaptureMode.MACRO -> "Macro Assist • Close Focus + Crisp Detail"
                     CameraCaptureMode.SLO_MO -> if (it.hardwareReport?.rearLens?.supports120Fps == true) "Slow-Mo 120FPS" else "Slow-Mo (Highest Supported FPS)"
                     else -> "${mode.label} Active"
                 }
             )
         }
-        if ((prevMode == CameraCaptureMode.NIGHT) != (mode == CameraCaptureMode.NIGHT)) {
-            rebindNow()
-        }
+        if ((prevMode == CameraCaptureMode.NIGHT) != (mode == CameraCaptureMode.NIGHT)) rebindNow()
     }
 
     fun selectStyle(style: PhotographicStyle) {
@@ -357,21 +346,6 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun setContinuousZoom(ratio: Float) {
-        val spec = if (_state.value.isFrontCamera) _state.value.hardwareReport?.frontLens else _state.value.hardwareReport?.rearLens
-        val clamped = ratio.coerceIn(spec?.minZoomRatio ?: 1f, spec?.maxZoomRatio ?: 4f)
-        boundCamera?.cameraControl?.setZoomRatio(clamped)
-        val label = String.format(Locale.US, "%.1fx", clamped)
-        val optical = clamped <= 1.05f || (clamped < 0.9f && (spec?.minZoomRatio ?: 1f) < 0.8f)
-        _state.update {
-            it.copy(
-                currentZoomRatio = clamped,
-                currentZoomLabel = label,
-                isCurrentZoomOptical = optical
-            )
-        }
-    }
-
     fun tapToFocus(previewView: PreviewView, x: Float, y: Float, lockAeAf: Boolean = false) {
         val cam = boundCamera ?: return
         val point = previewView.meteringPointFactory.createPoint(x, y)
@@ -395,12 +369,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         val step = cam.cameraInfo.exposureState.exposureCompensationStep.toFloat()
         val targetIndex = (deltaRatio * (range.upper - range.lower) * 0.5f).toInt().coerceIn(range.lower, range.upper)
         cam.cameraControl.setExposureCompensationIndex(targetIndex)
-        _state.update {
-            it.copy(
-                exposureIndex = targetIndex,
-                evDisplayValue = targetIndex * step
-            )
-        }
+        _state.update { it.copy(exposureIndex = targetIndex, evDisplayValue = targetIndex * step) }
     }
 
     fun onShutterPressed() {
@@ -418,57 +387,78 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
                     delay(1000)
                 }
                 _state.update { it.copy(countdownRemaining = 0) }
-                capturePhotoNow()
+                captureBurstAndProcess()
             }
         } else {
-            capturePhotoNow()
+            captureBurstAndProcess()
         }
     }
 
-    private fun capturePhotoNow() {
+    private fun captureBurstAndProcess() {
         val cap = imageCapture ?: return
-        val ctx = getApplication<Application>()
-        _state.update { it.copy(isCapturing = true, statusNotice = "Capturing & NDK Processing...") }
-        if (_state.value.settings.shutterSound) {
-            runCatching { sound?.play(MediaActionSound.SHUTTER_CLICK) }
+        val st = _state.value
+        val targetFrames = if (st.settings.multiFrameBurstEnabled || st.mode == CameraCaptureMode.NIGHT) 3 else 1
+        _state.update { it.copy(isCapturing = true, statusNotice = "Capturing ${targetFrames}-frame computational burst...") }
+        if (st.settings.shutterSound) runCatching { sound?.play(MediaActionSound.SHUTTER_CLICK) }
+
+        val collected = mutableListOf<ByteArray>()
+
+        fun takeNext(remaining: Int) {
+            cap.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val buf = image.planes[0].buffer
+                    val bytes = ByteArray(buf.remaining())
+                    buf.get(bytes)
+                    image.close()
+                    collected.add(bytes)
+
+                    if (remaining > 1) {
+                        takeNext(remaining - 1)
+                    } else {
+                        finalizeBurst(collected)
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    if (collected.isNotEmpty()) {
+                        finalizeBurst(collected)
+                    } else {
+                        _state.update { it.copy(isCapturing = false, statusNotice = "Capture failed: ${exception.message}") }
+                    }
+                }
+            })
         }
 
-        val tempFile = File(ctx.cacheDir, "raw_capture_${System.currentTimeMillis()}.jpg")
-        val opts = ImageCapture.OutputFileOptions.Builder(tempFile).build()
+        takeNext(targetFrames)
+    }
 
-        cap.takePicture(opts, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                val st = _state.value
-                val res = photoEngine.processAndSaveCapturedPhoto(
-                    tempFile = tempFile,
-                    mode = st.mode,
-                    style = st.style,
-                    customAdj = st.customAdjustments,
-                    hdrEnabled = st.settings.hdrEnabled,
-                    aiEnhance = st.settings.aiEnhancementEnabled,
-                    mirrorHorizontally = st.isFrontCamera && st.settings.mirrorFrontCamera,
-                    format = st.settings.photoFormat,
-                    isOpticalZoom = st.isCurrentZoomOptical,
-                    zoomLabel = st.currentZoomLabel
+    private fun finalizeBurst(frames: List<ByteArray>) {
+        val st = _state.value
+        _state.update { it.copy(statusNotice = "NDK Dehaze & Face-Aware Processing (${frames.size} frames)...") }
+        val res = photoEngine.processBurstAndSave(
+            jpegFrames = frames,
+            mode = st.mode,
+            style = st.style,
+            customAdj = st.customAdjustments,
+            hdrEnabled = st.settings.hdrEnabled,
+            aiEnhance = st.settings.aiEnhancementEnabled,
+            mirrorHorizontally = st.isFrontCamera && st.settings.mirrorFrontCamera,
+            format = st.settings.photoFormat,
+            isOpticalZoom = st.isCurrentZoomOptical,
+            zoomLabel = st.currentZoomLabel
+        )
+        res.onSuccess { uri ->
+            refreshGallery()
+            _state.update {
+                it.copy(
+                    isCapturing = false,
+                    lastCapturedUri = uri,
+                    statusNotice = "Saved ${st.style.label} (${frames.size}F Stack • ${st.currentZoomLabel})"
                 )
-                res.onSuccess { uri ->
-                    refreshGallery()
-                    _state.update {
-                        it.copy(
-                            isCapturing = false,
-                            lastCapturedUri = uri,
-                            statusNotice = "Saved ${st.style.label} Photo (${st.currentZoomLabel})"
-                        )
-                    }
-                }.onFailure { err ->
-                    _state.update { it.copy(isCapturing = false, statusNotice = "Save error: ${err.message}") }
-                }
             }
-
-            override fun onError(exception: ImageCaptureException) {
-                _state.update { it.copy(isCapturing = false, statusNotice = "Capture error: ${exception.message}") }
-            }
-        })
+        }.onFailure { err ->
+            _state.update { it.copy(isCapturing = false, statusNotice = "Processing error: ${err.message}") }
+        }
     }
 
     private fun startVideoRecording() {
@@ -479,7 +469,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             put(MediaStore.Video.Media.DISPLAY_NAME, "ADIE_VID_$stamp.mp4")
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/AndroidAdieCamera")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/AdieProCamera")
             }
         }
         val mediaOpts = MediaStoreOutputOptions.Builder(
@@ -493,14 +483,12 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             @Suppress("MissingPermission")
             pending = pending.withAudioEnabled()
         }
-        if (_state.value.settings.shutterSound) {
-            runCatching { sound?.play(MediaActionSound.START_VIDEO_RECORDING) }
-        }
+        if (_state.value.settings.shutterSound) runCatching { sound?.play(MediaActionSound.START_VIDEO_RECORDING) }
 
         activeRecording = pending.start(ContextCompat.getMainExecutor(ctx)) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> {
-                    _state.update { it.copy(isRecording = true, recordingSeconds = 0, statusNotice = "Recording Video...") }
+                    _state.update { it.copy(isRecording = true, recordingSeconds = 0, statusNotice = "Recording...") }
                     viewModelScope.launch {
                         while (_state.value.isRecording) {
                             delay(1000)
@@ -509,16 +497,14 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
                 is VideoRecordEvent.Finalize -> {
-                    if (_state.value.settings.shutterSound) {
-                        runCatching { sound?.play(MediaActionSound.STOP_VIDEO_RECORDING) }
-                    }
+                    if (_state.value.settings.shutterSound) runCatching { sound?.play(MediaActionSound.STOP_VIDEO_RECORDING) }
                     val uri = event.outputResults.outputUri
                     refreshGallery()
                     _state.update {
                         it.copy(
                             isRecording = false,
                             lastCapturedUri = if (!event.hasError()) uri else it.lastCapturedUri,
-                            statusNotice = if (event.hasError()) "Video error (${event.error})" else "Video saved to Movies/AndroidAdieCamera"
+                            statusNotice = if (event.hasError()) "Video error (${event.error})" else "Video saved to Movies/AdieProCamera"
                         )
                     }
                 }
@@ -547,9 +533,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
                     MediaStore.MediaColumns.DATE_ADDED
                 )
                 runCatching {
-                    ctx.contentResolver.query(
-                        uri, proj, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC"
-                    )?.use { c ->
+                    ctx.contentResolver.query(uri, proj, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
                         val idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                         val nameIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                         val sizeIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
@@ -582,12 +566,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             queryCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
 
             val sorted = items.sortedByDescending { it.dateAddedSec }
-            _state.update {
-                it.copy(
-                    galleryItems = sorted,
-                    lastCapturedUri = sorted.firstOrNull()?.uri ?: it.lastCapturedUri
-                )
-            }
+            _state.update { it.copy(galleryItems = sorted, lastCapturedUri = sorted.firstOrNull()?.uri ?: it.lastCapturedUri) }
         }
     }
 
@@ -605,7 +584,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             refreshGallery()
             _state.update { it.copy(selectedGalleryItem = null, statusNotice = "Deleted ${item.displayName}") }
         }.onFailure { err ->
-            _state.update { it.copy(statusNotice = "Delete restricted by Android scoped storage: ${err.message}") }
+            _state.update { it.copy(statusNotice = "Delete restricted by scoped storage: ${err.message}") }
         }
     }
 
@@ -615,8 +594,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             val ctx = getApplication<Application>()
             runCatching {
                 ctx.contentResolver.openInputStream(item.uri)?.use { stream ->
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                    val bmp = BitmapFactory.decodeStream(stream, null, opts)
+                    val bmp = BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 2 })
                     if (bmp != null) {
                         _state.update {
                             it.copy(
@@ -660,12 +638,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.Default) {
             val processed = photoEngine.applyAdjustmentsToBitmap(src, target)
             _state.update {
-                it.copy(
-                    editorAdjustments = target,
-                    editorPreviewBitmap = processed,
-                    editorUndoStack = stack.dropLast(1),
-                    editorRedoStack = it.editorRedoStack + current
-                )
+                it.copy(editorAdjustments = target, editorPreviewBitmap = processed, editorUndoStack = stack.dropLast(1), editorRedoStack = it.editorRedoStack + current)
             }
         }
     }
@@ -679,12 +652,7 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.Default) {
             val processed = photoEngine.applyAdjustmentsToBitmap(src, target)
             _state.update {
-                it.copy(
-                    editorAdjustments = target,
-                    editorPreviewBitmap = processed,
-                    editorRedoStack = stack.dropLast(1),
-                    editorUndoStack = it.editorUndoStack + current
-                )
+                it.copy(editorAdjustments = target, editorPreviewBitmap = processed, editorRedoStack = stack.dropLast(1), editorUndoStack = it.editorUndoStack + current)
             }
         }
     }
@@ -699,11 +667,11 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
                     val full = BitmapFactory.decodeStream(stream)
                     if (full != null) {
                         val edited = photoEngine.applyAdjustmentsToBitmap(full, adj)
-                        photoEngine.saveBitmapToGallery(edited, OutputPhotoFormat.JPEG_ULTRA_HDR, "Edited in Android Adie Pro Editor")
+                        photoEngine.saveBitmapToGallery(edited, OutputPhotoFormat.JPEG_ULTRA_HDR, "Edited in Adie Pro Camera")
                         edited.recycle()
                         full.recycle()
                         refreshGallery()
-                        _state.update { it.copy(subPage = CameraSubPage.GALLERY, statusNotice = "Saved edited copy to Gallery") }
+                        _state.update { it.copy(subPage = CameraSubPage.GALLERY, statusNotice = "Saved edited copy") }
                     }
                 }
             }.onFailure { err ->
@@ -720,13 +688,11 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
             .putBoolean("vol_cap", newSettings.volumeButtonCaptures)
             .putBoolean("sound", newSettings.shutterSound)
             .putBoolean("hdr", newSettings.hdrEnabled)
+            .putBoolean("burst", newSettings.multiFrameBurstEnabled)
             .putBoolean("ai_enh", newSettings.aiEnhancementEnabled)
-            .putBoolean("motion_photo", newSettings.motionPhotoEnabled)
             .putBoolean("stab", newSettings.videoStabilization)
             .putBoolean("audio", newSettings.recordAudio)
             .putBoolean("hist", newSettings.showHistogram)
-            .putBoolean("peaking", newSettings.focusPeaking)
-            .putBoolean("zebra", newSettings.zebraHighlights)
             .putInt("fps", newSettings.videoFps)
             .putInt("timer", newSettings.timerSeconds)
             .putString("vqual", newSettings.videoQuality.name)
@@ -747,16 +713,14 @@ class ProCameraViewModel(application: Application) : AndroidViewModel(applicatio
         volumeButtonCaptures = prefs.getBoolean("vol_cap", true),
         shutterSound = prefs.getBoolean("sound", true),
         hdrEnabled = prefs.getBoolean("hdr", true),
+        multiFrameBurstEnabled = prefs.getBoolean("burst", true),
         aiEnhancementEnabled = prefs.getBoolean("ai_enh", true),
-        motionPhotoEnabled = prefs.getBoolean("motion_photo", false),
         videoStabilization = prefs.getBoolean("stab", true),
         recordAudio = prefs.getBoolean("audio", true),
         showHistogram = prefs.getBoolean("hist", false),
-        focusPeaking = prefs.getBoolean("peaking", false),
-        zebraHighlights = prefs.getBoolean("zebra", false),
         videoFps = prefs.getInt("fps", 30),
         timerSeconds = prefs.getInt("timer", 0),
         videoQuality = runCatching { VideoQualityOption.valueOf(prefs.getString("vqual", "FHD_1080")!!) }.getOrDefault(VideoQualityOption.FHD_1080),
-        photoFormat = runCatching { OutputPhotoFormat.valueOf(prefs.getString("pfmt", "JPEG")!!) }.getOrDefault(OutputPhotoFormat.JPEG)
+        photoFormat = runCatching { OutputPhotoFormat.valueOf(prefs.getString("pfmt", "JPEG_ULTRA_HDR")!!) }.getOrDefault(OutputPhotoFormat.JPEG_ULTRA_HDR)
     )
 }

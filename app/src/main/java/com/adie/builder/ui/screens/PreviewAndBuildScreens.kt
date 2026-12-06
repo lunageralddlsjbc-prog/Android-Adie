@@ -113,6 +113,7 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
     var pkgName by remember(project.id) { mutableStateOf(project.config.packageName) }
     var minSdk by remember(project.id) { mutableStateOf(project.config.minSdk.toString()) }
     var variant by remember { mutableStateOf("debug") }
+    var targetProj by remember { mutableStateOf("standalone-camera") }
 
     val availablePerms = listOf(
         "android.permission.INTERNET",
@@ -150,15 +151,19 @@ fun ApkBuilderScreen(state: AdieUiState, vm: AdieViewModel) {
             AdiePanel {
                 Text("GITHUB ACTIONS REAL APK COMPILER", color = AdieColors.CyanAccent, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = targetProj == "standalone-camera", onClick = { targetProj = "standalone-camera" }, label = { Text("Adie Pro Camera (App)", fontSize = 11.sp) })
+                    FilterChip(selected = targetProj == "android-adie", onClick = { targetProj = "android-adie" }, label = { Text("Android Adie (IDE)", fontSize = 11.sp) })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = variant == "debug", onClick = { variant = "debug" }, label = { Text("Debug APK") })
                     FilterChip(selected = variant == "release", onClick = { variant = "release" }, label = { Text("Release APK") })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdieCyberButton("Trigger CI Build", Icons.Rounded.Build, AdieColors.EmeraldOk, enabled = !state.isBusy, modifier = Modifier.weight(1f)) {
-                        vm.triggerCloudApkBuild(variant)
+                        vm.triggerCloudApkBuild(variant, targetProj)
                     }
                     AdieCyberButton("Refresh CI Status", Icons.Rounded.Refresh, modifier = Modifier.weight(1f)) {
-                        vm.pollGitHubBuildStatus()
+                        vm.pollGitHubBuildStatus(if (targetProj == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk")
                     }
                 }
                 state.gitHubRun?.let { run ->

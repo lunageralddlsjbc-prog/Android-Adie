@@ -1,9 +1,10 @@
-package com.adie.builder.camera.ui
+package com.adie.procamera.ui
 
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -28,14 +30,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.adie.builder.camera.model.GalleryMediaItem
-import com.adie.builder.camera.model.PhotoAdjustments
-import com.adie.builder.camera.viewmodel.CameraSubPage
-import com.adie.builder.camera.viewmodel.ProCameraUiState
-import com.adie.builder.camera.viewmodel.ProCameraViewModel
-import com.adie.builder.ui.components.AdieCyberButton
-import com.adie.builder.ui.components.AdiePanel
-import com.adie.builder.ui.theme.AdieColors
+import com.adie.procamera.model.GalleryMediaItem
+import com.adie.procamera.model.PhotoAdjustments
+import com.adie.procamera.viewmodel.CameraSubPage
+import com.adie.procamera.viewmodel.ProCameraUiState
+import com.adie.procamera.viewmodel.ProCameraViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,10 +63,10 @@ fun CameraGalleryScreen(state: ProCameraUiState, vm: ProCameraViewModel) {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = { vm.selectSubPage(CameraSubPage.VIEWFINDER) }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Camera")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
-                title = { Text("Camera Gallery (${filtered.size})", fontSize = 16.sp) },
+                title = { Text("Pro Gallery (${filtered.size})", fontSize = 16.sp) },
                 actions = {
                     IconButton(onClick = { vm.refreshGallery() }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
@@ -77,13 +76,7 @@ fun CameraGalleryScreen(state: ProCameraUiState, vm: ProCameraViewModel) {
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search photos & videos") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            OutlinedTextField(searchQuery, { searchQuery = it }, label = { Text("Search photos & videos") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Photos", "Videos", "Favorites").forEach { tab ->
                     FilterChip(selected = filterMode == tab, onClick = { filterMode = tab }, label = { Text(tab) })
@@ -92,65 +85,64 @@ fun CameraGalleryScreen(state: ProCameraUiState, vm: ProCameraViewModel) {
 
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(filtered, key = { it.uri.toString() }) { item ->
-                    AdiePanel {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (!item.isVideo) {
-                                val thumb = remember(item.uri) {
-                                    runCatching {
-                                        context.contentResolver.openInputStream(item.uri)?.use {
-                                            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 6 })
-                                        }
-                                    }.getOrNull()
+                    Surface(
+                        color = Color(0xFF141620),
+                        border = BorderStroke(1.dp, Color(0xFF282B3C)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!item.isVideo) {
+                                    val thumb = remember(item.uri) {
+                                        runCatching {
+                                            context.contentResolver.openInputStream(item.uri)?.use {
+                                                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 6 })
+                                            }
+                                        }.getOrNull()
+                                    }
+                                    if (thumb != null) {
+                                        Image(thumb.asImageBitmap(), item.displayName, contentScale = ContentScale.Crop, modifier = Modifier.size(68.dp))
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier.size(68.dp).background(Color(0xFF1F2937)).clickable { playingVideoItem = item },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = Color.White)
+                                    }
                                 }
-                                if (thumb != null) {
-                                    Image(
-                                        bitmap = thumb.asImageBitmap(),
-                                        contentDescription = item.displayName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(68.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.displayName, fontSize = 13.sp, color = Color.White)
+                                    Text("${item.width}x${item.height} • ${item.sizeBytes / 1024} KB", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                    Text(fmt.format(Date(item.dateAddedSec * 1000L)), color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                }
+                                IconButton(onClick = { vm.toggleFavorite(item) }) {
+                                    Icon(
+                                        if (item.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = "Favorite",
+                                        tint = if (item.isFavorite) Color(0xFFEF4444) else Color(0xFF94A3B8)
                                     )
                                 }
-                            } else {
-                                Box(
-                                    modifier = Modifier.size(68.dp).background(Color(0xFF1F2937)).clickable { playingVideoItem = item },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Video", tint = Color.White)
-                                }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.displayName, fontSize = 13.sp)
-                                Text("${item.width}x${item.height} • ${item.sizeBytes / 1024} KB", color = AdieColors.TextMuted, fontSize = 11.sp)
-                                Text(fmt.format(Date(item.dateAddedSec * 1000L)), color = AdieColors.TextMuted, fontSize = 11.sp)
-                            }
-                            IconButton(onClick = { vm.toggleFavorite(item) }) {
-                                Icon(
-                                    if (item.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = "Favorite",
-                                    tint = if (item.isFavorite) AdieColors.CrimsonErr else AdieColors.TextMuted
-                                )
-                            }
-                        }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!item.isVideo) {
-                                AdieCyberButton("Edit", Icons.Rounded.Edit, modifier = Modifier.weight(1f)) {
-                                    vm.openPhotoEditor(item)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!item.isVideo) {
+                                    OutlinedButton(onClick = { vm.openPhotoEditor(item) }, modifier = Modifier.weight(1f)) { Text("Edit") }
+                                } else {
+                                    OutlinedButton(onClick = { playingVideoItem = item }, modifier = Modifier.weight(1f)) { Text("Play") }
                                 }
-                            } else {
-                                AdieCyberButton("Play", Icons.Rounded.PlayArrow, AdieColors.EmeraldOk, modifier = Modifier.weight(1f)) {
-                                    playingVideoItem = item
-                                }
-                            }
-                            AdieCyberButton("Share", Icons.Rounded.Share, modifier = Modifier.weight(1f)) {
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                    type = if (item.isVideo) "video/*" else "image/*"
-                                    putExtra(Intent.EXTRA_STREAM, item.uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }, "Share Media"))
-                            }
-                            AdieCyberButton("Delete", Icons.Rounded.Delete, AdieColors.CrimsonErr) {
-                                vm.deleteGalleryItem(item)
+                                OutlinedButton(
+                                    onClick = {
+                                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                            type = if (item.isVideo) "video/*" else "image/*"
+                                            putExtra(Intent.EXTRA_STREAM, item.uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }, "Share"))
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Share") }
+                                OutlinedButton(onClick = { vm.deleteGalleryItem(item) }) { Text("Delete", color = Color(0xFFEF4444)) }
                             }
                         }
                     }
@@ -203,9 +195,7 @@ fun CameraPhotoEditorScreen(state: ProCameraUiState, vm: ProCameraViewModel) {
                     IconButton(onClick = { vm.redoEditor() }, enabled = state.editorRedoStack.isNotEmpty()) {
                         Icon(Icons.Rounded.Redo, contentDescription = "Redo")
                     }
-                    TextButton(onClick = { vm.saveEditedCopy() }) {
-                        Text("Save Copy", color = AdieColors.EmeraldOk)
-                    }
+                    TextButton(onClick = { vm.saveEditedCopy() }) { Text("Save Copy", color = Color(0xFF10B981)) }
                 }
             )
         }
@@ -225,9 +215,7 @@ fun CameraPhotoEditorScreen(state: ProCameraUiState, vm: ProCameraViewModel) {
                     },
                 contentAlignment = Alignment.Center
             ) {
-                displayBmp?.let { bmp ->
-                    Image(bitmap = bmp.asImageBitmap(), contentDescription = "Preview", modifier = Modifier.fillMaxSize())
-                }
+                displayBmp?.let { bmp -> Image(bmp.asImageBitmap(), "Preview", modifier = Modifier.fillMaxSize()) }
                 Text(
                     text = if (showOriginalHold) "ORIGINAL (HOLDING)" else "Hold image to compare Before/After",
                     color = Color.White,
@@ -237,12 +225,8 @@ fun CameraPhotoEditorScreen(state: ProCameraUiState, vm: ProCameraViewModel) {
             }
 
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AdieCyberButton("Rotate 90°", Icons.Rounded.RotateRight) {
-                    vm.updateEditorAdjustments(adj.copy(rotationDeg = (adj.rotationDeg + 90) % 360), pushUndo = true)
-                }
-                AdieCyberButton("Reset", Icons.Rounded.Refresh) {
-                    vm.updateEditorAdjustments(PhotoAdjustments(), pushUndo = true)
-                }
+                OutlinedButton(onClick = { vm.updateEditorAdjustments(adj.copy(rotationDeg = (adj.rotationDeg + 90) % 360), true) }) { Text("Rotate 90°") }
+                OutlinedButton(onClick = { vm.updateEditorAdjustments(PhotoAdjustments(), true) }) { Text("Reset") }
             }
 
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -272,13 +256,8 @@ private fun EditorSlider(label: String, value: Float, range: ClosedFloatingPoint
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 12.sp)
-            Text(String.format(Locale.US, "%.2f", localVal), fontSize = 11.sp, color = AdieColors.CyanAccent)
+            Text(String.format(Locale.US, "%.2f", localVal), fontSize = 11.sp, color = Color(0xFF22D3EE))
         }
-        Slider(
-            value = localVal,
-            onValueChange = { localVal = it },
-            onValueChangeFinished = { onFinished(localVal) },
-            valueRange = range
-        )
+        Slider(value = localVal, onValueChange = { localVal = it }, onValueChangeFinished = { onFinished(localVal) }, valueRange = range)
     }
 }

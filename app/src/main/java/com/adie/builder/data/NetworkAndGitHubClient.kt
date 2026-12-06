@@ -43,14 +43,21 @@ class NetworkAndGitHubClient {
         }
     }
 
-    fun triggerGitHubBuild(settings: AdieSettings, buildType: String): Result<String> {
+    fun triggerGitHubBuild(
+        settings: AdieSettings,
+        buildType: String,
+        targetProject: String = "standalone-camera"
+    ): Result<String> {
         if (settings.githubToken.isBlank()) {
             return Result.failure(IllegalStateException("GitHub Personal Access Token is required in Settings."))
         }
         val url = "https://api.github.com/repos/${settings.githubOwner}/${settings.githubRepo}/actions/workflows/build-apk.yml/dispatches"
         val payload = JSONObject().apply {
             put("ref", settings.githubBranch)
-            put("inputs", JSONObject().put("build_type", buildType))
+            put("inputs", JSONObject().apply {
+                put("build_type", buildType)
+                put("target_project", targetProject)
+            })
         }.toString()
         val res = executeHttp(
             method = "POST",
@@ -63,13 +70,16 @@ class NetworkAndGitHubClient {
             )
         )
         return if (res.statusCode == 204 || res.statusCode in 200..299) {
-            Result.success("GitHub Actions workflow dispatched (${settings.githubOwner}/${settings.githubRepo}).")
+            Result.success("Dispatched CI build for $targetProject (${settings.githubOwner}/${settings.githubRepo}).")
         } else {
             Result.failure(IllegalStateException("HTTP ${res.statusCode}: ${res.error ?: res.body}"))
         }
     }
 
-    fun fetchLatestGitHubRun(settings: AdieSettings): Result<GitHubRunInfo?> {
+    fun fetchLatestGitHubRun(
+        settings: AdieSettings,
+        preferredArtifactName: String = "adie-pro-camera-verified-apk"
+    ): Result<GitHubRunInfo?> {
         val headers = buildMap {
             put("Accept", "application/vnd.github+json")
             if (settings.githubToken.isNotBlank()) put("Authorization", "Bearer ${settings.githubToken.trim()}")
@@ -96,9 +106,14 @@ class NetworkAndGitHubClient {
         )
         if (artRes.statusCode in 200..299) {
             val arts = JSONObject(artRes.body).optJSONArray("artifacts") ?: JSONArray()
-            if (arts.length() > 0) {
-                artifactId = arts.getJSONObject(0).getLong("id")
-                artifactName = arts.getJSONObject(0).getString("name")
+            for (i in 0 until arts.length()) {
+                val obj = arts.getJSONObject(i)
+                val name = obj.getString("name")
+                if (i == 0 || name == preferredArtifactName) {
+                    artifactId = obj.getLong("id")
+                    artifactName = name
+                    if (name == preferredArtifactName) break
+                }
             }
         }
         return Result.success(

@@ -1,4 +1,4 @@
-package com.adie.builder.camera.model
+package com.adie.procamera.model
 
 import android.net.Uri
 import android.util.Size
@@ -23,15 +23,15 @@ enum class PhotographicStyle(
     val highlightRecover: Float,
     val sharpness: Float
 ) {
-    STANDARD("Standard", 1.0f, 1.0f, 0.0f, 0.15f, 0.15f, 0.25f),
-    NATURAL("Natural", 0.96f, 0.95f, 0.0f, 0.20f, 0.20f, 0.15f),
-    VIBRANT("Vibrant", 1.08f, 1.24f, 0.05f, 0.18f, 0.15f, 0.30f),
-    RICH_CONTRAST("Rich Contrast", 1.22f, 1.05f, -0.02f, 0.05f, 0.25f, 0.35f),
-    WARM("Warm", 1.04f, 1.08f, 0.35f, 0.15f, 0.15f, 0.22f),
-    COOL("Cool", 1.04f, 1.02f, -0.35f, 0.15f, 0.20f, 0.25f),
-    CINEMATIC("Cinematic", 1.15f, 0.92f, 0.12f, 0.22f, 0.30f, 0.20f),
-    PRO("Professional", 1.02f, 1.0f, 0.0f, 0.25f, 0.30f, 0.40f),
-    CUSTOM("Custom", 1.05f, 1.05f, 0.0f, 0.18f, 0.18f, 0.30f)
+    STANDARD("Standard", 1.06f, 1.04f, 0.04f, 0.20f, 0.25f, 0.36f),
+    NATURAL("Natural", 1.00f, 0.98f, 0.02f, 0.22f, 0.24f, 0.25f),
+    VIBRANT("Vibrant", 1.12f, 1.24f, 0.06f, 0.22f, 0.22f, 0.40f),
+    RICH_CONTRAST("Rich Contrast", 1.24f, 1.08f, 0.0f, 0.12f, 0.30f, 0.44f),
+    WARM("Warm", 1.06f, 1.08f, 0.32f, 0.20f, 0.22f, 0.32f),
+    COOL("Cool", 1.06f, 1.02f, -0.30f, 0.20f, 0.24f, 0.34f),
+    CINEMATIC("Cinematic", 1.16f, 0.94f, 0.12f, 0.24f, 0.32f, 0.30f),
+    PRO("Professional", 1.04f, 1.00f, 0.0f, 0.26f, 0.32f, 0.46f),
+    CUSTOM("Custom", 1.08f, 1.06f, 0.02f, 0.20f, 0.24f, 0.36f)
 }
 
 enum class FlashOption(val label: String) {
@@ -98,17 +98,17 @@ data class HardwareCapabilitiesReport(
 data class PhotoAdjustments(
     val exposureEv: Float = 0f,
     val brilliance: Float = 0f,
-    val highlights: Float = 0.15f,
-    val shadows: Float = 0.15f,
-    val contrast: Float = 1.0f,
+    val highlights: Float = 0.22f,
+    val shadows: Float = 0.20f,
+    val contrast: Float = 1.06f,
     val brightness: Float = 0f,
     val blackPoint: Float = 0f,
-    val saturation: Float = 1.0f,
+    val saturation: Float = 1.04f,
     val vibrance: Float = 0f,
-    val warmth: Float = 0f,
+    val warmth: Float = 0.04f,
     val tint: Float = 0f,
-    val sharpness: Float = 0.25f,
-    val noiseReduction: Float = 0.12f,
+    val sharpness: Float = 0.35f,
+    val noiseReduction: Float = 0.24f,
     val vignette: Float = 0f,
     val portraitBlur: Float = 0f,
     val rotationDeg: Int = 0
@@ -118,18 +118,16 @@ data class CameraSettingsState(
     val showGrid: Boolean = true,
     val showLevelIndicator: Boolean = true,
     val mirrorFrontCamera: Boolean = true,
-    val preserveSettings: Boolean = true,
     val volumeButtonCaptures: Boolean = true,
     val shutterSound: Boolean = true,
-    val photoFormat: OutputPhotoFormat = OutputPhotoFormat.JPEG,
+    val photoFormat: OutputPhotoFormat = OutputPhotoFormat.JPEG_ULTRA_HDR,
     val hdrEnabled: Boolean = true,
+    val multiFrameBurstEnabled: Boolean = true,
     val aiEnhancementEnabled: Boolean = true,
-    val motionPhotoEnabled: Boolean = false,
     val videoQuality: VideoQualityOption = VideoQualityOption.FHD_1080,
     val videoFps: Int = 30,
     val videoStabilization: Boolean = true,
     val recordAudio: Boolean = true,
-    val manualFocusEnabled: Boolean = false,
     val manualIso: Int = 0,
     val showHistogram: Boolean = false,
     val focusPeaking: Boolean = false,

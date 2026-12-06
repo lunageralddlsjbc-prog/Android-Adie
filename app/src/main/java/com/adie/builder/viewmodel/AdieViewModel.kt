@@ -444,7 +444,7 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun triggerCloudApkBuild(buildType: String = "debug") {
+    fun triggerCloudApkBuild(buildType: String = "debug", targetProject: String = "standalone-camera") {
         val ok = runValidation(recordHistory = true)
         if (!ok) {
             selectSection(NavSection.DEBUGGER)
@@ -458,10 +458,10 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         }
         _state.update { it.copy(isBusy = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val res = net.triggerGitHubBuild(s, buildType)
+            val res = net.triggerGitHubBuild(s, buildType, targetProject)
             res.onSuccess { msg ->
                 log(msg)
-                pollGitHubBuildStatus()
+                pollGitHubBuildStatus(if (targetProject == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk")
             }.onFailure { err ->
                 log("GitHub Build Error: ${err.message}")
             }
@@ -470,7 +470,7 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pollGitHubBuildStatus() {
+    fun pollGitHubBuildStatus(if (targetProject == "android-adie") "android-adie-verified-apk" else "adie-pro-camera-verified-apk") {
         viewModelScope.launch(Dispatchers.IO) {
             val res = net.fetchLatestGitHubRun(_state.value.settings)
             res.onSuccess { run ->
