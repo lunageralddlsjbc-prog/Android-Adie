@@ -35,11 +35,7 @@ jobs:
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;27.0.12077973
-            cmake;3.22.1
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.0.12077973 cmake;3.22.1'
 
       - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
@@ -68,14 +64,15 @@ jobs:
 
       - name: Final APK Validation Gate
         run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
             echo "ERROR: APK file was not generated or is empty!"
             exit 1
           fi
           echo "Validating APK: $APK_PATH"
-          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | head -n 1)
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
+          AAPT2=$(find "$SDK_DIR/build-tools" -name aapt2 | head -n 1)
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name apksigner | head -n 1)
           "$AAPT2" dump badging "$APK_PATH" | head -n 10
           PKG=$("$AAPT2" dump badging "$APK_PATH" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
           if [ "$PKG" != "com.adie.builder" ]; then
