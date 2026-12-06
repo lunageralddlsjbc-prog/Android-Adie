@@ -1,0 +1,1115 @@
+package __PACKAGE__
+
+import android.app.ActivityManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.*
+import android.media.ExifInterface
+import android.media.FaceDetector
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFF38BDF8),
+                    secondary = Color(0xFF10B981),
+                    background = Color(0xFF090A0F),
+                    surface = Color(0xFF12141D),
+                    surfaceVariant = Color(0xFF1A1D29),
+                    onBackground = Color(0xFFF1F5F9),
+                    onSurface = Color(0xFFF1F5F9)
+                )
+            ) {
+                LuminaPhotoEnhancerApp()
+            }
+        }
+    }
+}
+
+private enum class StudioPage(val label: String) {
+    STUDIO("Studio"), IMPORT("Import"), BATCH("Batch"), EXPORT("Export")
+}
+
+private enum class ToolGroup(val label: String) {
+    AUTO("Auto AI"), UPSCALE("Upscale"), FACES("Faces"), RESTORE("Restore"),
+    ADJUST("Adjust"), STYLES("Styles"), BG("BG Cut"), REMOVE("Remove")
+}
+
+private enum class AdjustMetric(val label: String, val range: ClosedFloatingPointRange<Float>) {
+    EXPOSURE("Exposure", -1.5f..1.5f),
+    CONTRAST("Contrast", 0.6f..1.6f),
+    HIGHLIGHTS("Highlights", 0f..1f),
+    SHADOWS("Shadows", 0f..1f),
+    SATURATION("Saturation", 0f..1.8f),
+    VIBRANCE("Vibrance", -0.4f..0.8f),
+    WARMTH("Warmth", -0.8f..0.8f),
+    SHARPNESS("Sharpness", 0f..1.4f),
+    CLARITY("Clarity", 0f..0.8f),
+    DENOISE("Denoise", 0f..0.85f),
+    VIGNETTE("Vignette", 0f..0.9f)
+}
+
+private enum class StyleFilter(
+    val label: String,
+    val contrast: Float,
+    val saturation: Float,
+    val vibrance: Float,
+    val warmth: Float,
+    val sharpness: Float
+) {
+    NATURAL("Natural", 1.04f, 1.00f, 0.06f, 0.02f, 0.28f),
+    VIBRANT("Vibrant", 1.12f, 1.18f, 0.22f, 0.05f, 0.36f),
+    CINEMATIC("Cinematic", 1.16f, 0.94f, 0.05f, 0.14f, 0.30f),
+    PORTRAIT("Portrait", 1.05f, 1.02f, 0.08f, 0.06f, 0.34f),
+    PRO_HDR("HDR Pro", 1.14f, 1.10f, 0.18f, 0.02f, 0.45f),
+    WARM("Warm", 1.06f, 1.06f, 0.08f, 0.30f, 0.26f),
+    COOL("Cool", 1.06f, 1.00f, 0.04f, -0.30f, 0.28f),
+    VINTAGE("Vintage", 0.96f, 0.84f, -0.05f, 0.24f, 0.18f),
+    BW("B & W", 1.22f, 0.00f, 0.00f, 0.00f, 0.42f),
+    MATTE("Matte", 0.90f, 0.94f, 0.00f, 0.04f, 0.20f)
+}
+
+private enum class BgCutMode(val label: String) {
+    NONE("Original"), TRANSPARENT("Transparent PNG"), WHITE("White"), BLACK("Black"), BLUR("Portrait Blur")
+}
+
+private enum class ExportFmt(val label: String, val ext: String, val mime: String) {
+    JPEG("JPEG", "jpg", "image/jpeg"),
+    PNG("PNG", "png", "image/png"),
+    WEBP("WEBP", "webp", "image/webp")
+}
+
+private data class EnhanceConfig(
+    val upscaleFactor: Int = 1,
+    val autoDehazeLowLight: Boolean = true,
+    val faceStrength: Float = 0.50f,
+    val dustScratchRepair: Float = 0f,
+    val archivalColorize: Boolean = false,
+    val exposure: Float = 0f,
+    val contrast: Float = 1.06f,
+    val highlights: Float = 0.24f,
+    val shadows: Float = 0.22f,
+    val saturation: Float = 1.04f,
+    val vibrance: Float = 0.10f,
+    val warmth: Float = 0.03f,
+    val sharpness: Float = 0.35f,
+    val clarity: Float = 0.18f,
+    val denoise: Float = 0.25f,
+    val vignette: Float = 0f,
+    val bgMode: BgCutMode = BgCutMode.NONE,
+    val bgBlur: Float = 0f,
+    val rotationDeg: Int = 0,
+    val flipH: Boolean = false
+)
+
+private data class BatchJob(
+    val uri: Uri,
+    val label: String,
+    val status: String = "Queued"
+)
+
+@Composable
+private fun LuminaPhotoEnhancerApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var page by remember { mutableStateOf(StudioPage.STUDIO) }
+    var activeTool by remember { mutableStateOf(ToolGroup.AUTO) }
+    var activeMetric by remember { mutableStateOf(AdjustMetric.EXPOSURE) }
+    var config by remember { mutableStateOf(EnhanceConfig()) }
+    var undoStack by remember { mutableStateOf(listOf<EnhanceConfig>()) }
+    var redoStack by remember { mutableStateOf(listOf<EnhanceConfig>()) }
+
+    var originalBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var enhancedBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var inpaintBaseBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var brushStrokes by remember { mutableStateOf(listOf<Offset>()) }
+
+    var isProcessing by remember { mutableStateOf(false) }
+    var statusMsg by remember { mutableStateOf("Import a photo to start AI restoration") }
+    var splitRatio by remember { mutableFloatStateOf(0.5f) }
+    var holdOriginal by remember { mutableStateOf(false) }
+    var recentUris by remember { mutableStateOf(listOf<Uri>()) }
+    var detectedFacesCount by remember { mutableIntStateOf(0) }
+
+    var batchQueue by remember { mutableStateOf(listOf<BatchJob>()) }
+    var batchRunning by remember { mutableStateOf(false) }
+    var batchCancelFlag by remember { mutableStateOf(false) }
+
+    var exportFormat by remember { mutableStateOf(ExportFmt.JPEG) }
+    var exportQuality by remember { mutableIntStateOf(94) }
+    var lastSavedUri by remember { mutableStateOf<Uri?>(null) }
+
+    val deviceSafeDim = remember { detectSafePreviewDim(context) }
+
+    fun runEnhancement(newCfg: EnhanceConfig, pushUndo: Boolean = true) {
+        val base = inpaintBaseBmp ?: originalBmp ?: return
+        if (pushUndo && newCfg != config) {
+            undoStack = (undoStack + config).takeLast(20)
+            redoStack = emptyList()
+        }
+        config = newCfg
+        isProcessing = true
+        statusMsg = "Processing ${newCfg.upscaleFactor}x + Dehaze + Face Restore..."
+        scope.launch {
+            val (outBmp, facesFound) = withContext(Dispatchers.Default) {
+                enhanceBitmapEngine(base, newCfg, deviceSafeDim)
+            }
+            enhancedBmp = outBmp
+            detectedFacesCount = facesFound
+            isProcessing = false
+            statusMsg = "Enhanced ${outBmp.width}x${outBmp.height} | Faces: $facesFound"
+        }
+    }
+
+    fun loadNewPhoto(uri: Uri) {
+        isProcessing = true
+        statusMsg = "Decoding oriented image..."
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { decodeOrientedSafe(context, uri, deviceSafeDim) }
+            if (loaded != null) {
+                originalBmp = loaded
+                inpaintBaseBmp = loaded
+                brushStrokes = emptyList()
+                undoStack = emptyList()
+                redoStack = emptyList()
+                recentUris = (listOf(uri) + recentUris).distinct().take(12)
+                page = StudioPage.STUDIO
+                runEnhancement(EnhanceConfig(), pushUndo = false)
+            } else {
+                isProcessing = false
+                statusMsg = "Failed to decode selected image format."
+            }
+        }
+    }
+
+    val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) loadNewPhoto(uri)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) loadNewPhoto(uri)
+    }
+    val cameraShot = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) {
+            val argb = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            originalBmp = argb
+            inpaintBaseBmp = argb
+            brushStrokes = emptyList()
+            page = StudioPage.STUDIO
+            runEnhancement(EnhanceConfig(), pushUndo = false)
+        }
+    }
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) { uris ->
+        if (uris.isNotEmpty()) {
+            batchQueue = uris.mapIndexed { idx, u -> BatchJob(u, "Photo #${idx + 1}") }
+            page = StudioPage.BATCH
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("LUMINA AI ENHANCER", fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Color(0xFF38BDF8))
+                    Text(statusMsg, fontSize = 11.sp, color = Color(0xFF94A3B8), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PillChip("Undo", enabled = undoStack.isNotEmpty()) {
+                        val prev = undoStack.last()
+                        redoStack = redoStack + config
+                        undoStack = undoStack.dropLast(1)
+                        runEnhancement(prev, pushUndo = false)
+                    }
+                    PillChip("Redo", enabled = redoStack.isNotEmpty()) {
+                        val nxt = redoStack.last()
+                        undoStack = undoStack + config
+                        redoStack = redoStack.dropLast(1)
+                        runEnhancement(nxt, pushUndo = false)
+                    }
+                    PillChip("Save", accent = Color(0xFF10B981), selected = true, enabled = enhancedBmp != null && !isProcessing) {
+                        page = StudioPage.EXPORT
+                    }
+                }
+            }
+
+            if (isProcessing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (page) {
+                    StudioPage.STUDIO -> StudioWorkspace(
+                        original = inpaintBaseBmp ?: originalBmp,
+                        enhanced = enhancedBmp,
+                        activeTool = activeTool,
+                        onToolChange = { activeTool = it },
+                        activeMetric = activeMetric,
+                        onMetricChange = { activeMetric = it },
+                        config = config,
+                        onConfigApply = { runEnhancement(it, true) },
+                        splitRatio = splitRatio,
+                        onSplitDrag = { splitRatio = it },
+                        holdOriginal = holdOriginal,
+                        onHoldOriginal = { holdOriginal = it },
+                        brushStrokes = brushStrokes,
+                        onAddBrushPoint = { brushStrokes = brushStrokes + it },
+                        onClearBrush = { brushStrokes = emptyList() },
+                        onApplyInpaint = {
+                            val src = enhancedBmp ?: inpaintBaseBmp ?: return@StudioWorkspace
+                            if (brushStrokes.isEmpty()) return@StudioWorkspace
+                            isProcessing = true
+                            statusMsg = "Inpainting selected object..."
+                            scope.launch {
+                                val repainted = withContext(Dispatchers.Default) { applyObjectInpaint(src, brushStrokes) }
+                                inpaintBaseBmp = repainted
+                                enhancedBmp = repainted
+                                brushStrokes = emptyList()
+                                isProcessing = false
+                                statusMsg = "Object removed & background reconstructed"
+                            }
+                        },
+                        onPickPhoto = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    )
+
+                    StudioPage.IMPORT -> ImportWorkspace(
+                        recentUris = recentUris,
+                        onPickGallery = { singlePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onPickBatch = { multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onPickFile = { filePicker.launch(arrayOf("image/*")) },
+                        onTakeCamera = { runCatching { cameraShot.launch(null) } },
+                        onOpenRecent = { loadNewPhoto(it) }
+                    )
+
+                    StudioPage.BATCH -> BatchWorkspace(
+                        queue = batchQueue,
+                        isRunning = batchRunning,
+                        onPickMultiple = { multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onStartBatch = {
+                            if (batchRunning || batchQueue.isEmpty()) return@BatchWorkspace
+                            batchRunning = true
+                            batchCancelFlag = false
+                            scope.launch {
+                                for (i in batchQueue.indices) {
+                                    if (batchCancelFlag) break
+                                    batchQueue = batchQueue.mapIndexed { idx, j -> if (idx == i) j.copy(status = "Enhancing...") else j }
+                                    val bmp = withContext(Dispatchers.IO) { decodeOrientedSafe(context, batchQueue[i].uri, deviceSafeDim) }
+                                    if (bmp != null) {
+                                        val (enh, _) = withContext(Dispatchers.Default) { enhanceBitmapEngine(bmp, config, deviceSafeDim) }
+                                        val saved = withContext(Dispatchers.IO) { saveToGallery(context, enh, exportFormat, exportQuality) }
+                                        batchQueue = batchQueue.mapIndexed { idx, j ->
+                                            if (idx == i) j.copy(status = if (saved != null) "Saved (${enh.width}x${enh.height})" else "Save Error") else j
+                                        }
+                                    } else {
+                                        batchQueue = batchQueue.mapIndexed { idx, j -> if (idx == i) j.copy(status = "Decode Error") else j }
+                                    }
+                                }
+                                batchRunning = false
+                            }
+                        },
+                        onCancelBatch = { batchCancelFlag = true }
+                    )
+
+                    StudioPage.EXPORT -> ExportWorkspace(
+                        bmp = enhancedBmp,
+                        origBmp = originalBmp,
+                        format = exportFormat,
+                        quality = exportQuality,
+                        lastSavedUri = lastSavedUri,
+                        onFormatChange = { exportFormat = it },
+                        onQualityChange = { exportQuality = it },
+                        onSaveCopy = {
+                            val b = enhancedBmp ?: return@ExportWorkspace
+                            isProcessing = true
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) { saveToGallery(context, b, exportFormat, exportQuality) }
+                                lastSavedUri = uri
+                                isProcessing = false
+                                statusMsg = if (uri != null) "Saved copy to Pictures/AdieEnhancer" else "Save failed"
+                            }
+                        },
+                        onShare = {
+                            val uri = lastSavedUri ?: return@ExportWorkspace
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                type = exportFormat.mime
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }, "Share Enhanced Photo"))
+                        }
+                    )
+                }
+            }
+
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 4.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StudioPage.entries.forEach { tab ->
+                        PillChip(text = tab.label, selected = page == tab, modifier = Modifier.weight(1f)) { page = tab }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioWorkspace(
+    original: Bitmap?,
+    enhanced: Bitmap?,
+    activeTool: ToolGroup,
+    onToolChange: (ToolGroup) -> Unit,
+    activeMetric: AdjustMetric,
+    onMetricChange: (AdjustMetric) -> Unit,
+    config: EnhanceConfig,
+    onConfigApply: (EnhanceConfig) -> Unit,
+    splitRatio: Float,
+    onSplitDrag: (Float) -> Unit,
+    holdOriginal: Boolean,
+    onHoldOriginal: (Boolean) -> Unit,
+    brushStrokes: List<Offset>,
+    onAddBrushPoint: (Offset) -> Unit,
+    onClearBrush: () -> Unit,
+    onApplyInpaint: () -> Unit,
+    onPickPhoto: () -> Unit
+) {
+    var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(12.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF050608))
+                .onSizeChanged { canvasSize = it }
+                .pointerInput(activeTool, canvasSize) {
+                    if (activeTool == ToolGroup.REMOVE) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val nx = (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val ny = (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            onAddBrushPoint(Offset(nx, ny))
+                        }
+                    } else {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val next = (splitRatio + dragAmount.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0.04f, 0.96f)
+                            onSplitDrag(next)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (enhanced == null || original == null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("No Photo Loaded", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Import a blurry, dark, noisy, or old photo to restore it.", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    Button(onClick = onPickPhoto) { Text("Import Photo") }
+                }
+            } else {
+                Image(bitmap = enhanced.asImageBitmap(), contentDescription = "Enhanced", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                val showRatio = if (holdOriginal) 1f else if (activeTool == ToolGroup.REMOVE) 0f else splitRatio
+                if (showRatio > 0.01f) {
+                    Image(
+                        bitmap = original.asImageBitmap(),
+                        contentDescription = "Original",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().drawWithContent {
+                            clipRect(right = size.width * showRatio) { this@drawWithContent.drawContent() }
+                        }
+                    )
+                }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (activeTool != ToolGroup.REMOVE && !holdOriginal) {
+                        val x = size.width * splitRatio
+                        drawLine(Color.White.copy(alpha = 0.85f), Offset(x, 0f), Offset(x, size.height), 3f)
+                        drawCircle(Color(0xFF38BDF8), 16f, Offset(x, size.height * 0.5f))
+                    }
+                    brushStrokes.forEach { norm ->
+                        drawCircle(Color(0xFFEF4444).copy(alpha = 0.55f), 28f, Offset(norm.x * size.width, norm.y * size.height))
+                    }
+                }
+                Row(modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    BadgePill(if (holdOriginal) "ORIGINAL" else "BEFORE | AFTER")
+                    BadgePill("Hold to Compare", modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures(onPress = {
+                            onHoldOriginal(true)
+                            tryAwaitRelease()
+                            onHoldOriginal(false)
+                        })
+                    })
+                }
+            }
+        }
+
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), border = BorderStroke(1.dp, Color(0xFF232736))) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToolGroup.entries.forEach { grp ->
+                        PillChip(grp.label, selected = activeTool == grp) { onToolChange(grp) }
+                    }
+                }
+
+                when (activeTool) {
+                    ToolGroup.AUTO -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillChip("Smart Auto AI", selected = config.autoDehazeLowLight, accent = Color(0xFF10B981), modifier = Modifier.weight(1f)) {
+                            onConfigApply(config.copy(autoDehazeLowLight = true, contrast = 1.08f, sharpness = 0.42f, denoise = 0.30f, shadows = 0.28f, highlights = 0.30f))
+                        }
+                        PillChip("Low-Light Boost", accent = Color(0xFF38BDF8), modifier = Modifier.weight(1f)) {
+                            onConfigApply(config.copy(autoDehazeLowLight = true, exposure = 0.35f, shadows = 0.42f, denoise = 0.44f, sharpness = 0.35f))
+                        }
+                        PillChip("Reset", modifier = Modifier.weight(0.7f)) { onConfigApply(EnhanceConfig()) }
+                    }
+                    ToolGroup.UPSCALE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 4).forEach { f ->
+                            PillChip(if (f == 1) "1x Original" else "${f}x Super-Res", selected = config.upscaleFactor == f, modifier = Modifier.weight(1f)) {
+                                onConfigApply(config.copy(upscaleFactor = f, sharpness = maxOf(config.sharpness, 0.40f)))
+                            }
+                        }
+                    }
+                    ToolGroup.FACES -> SliderRow("AI Face & Eye Enhancement", config.faceStrength, 0f..1f) { onConfigApply(config.copy(faceStrength = it)) }
+                    ToolGroup.RESTORE -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SliderRow("Scratch & Dust Removal", config.dustScratchRepair, 0f..1f) { onConfigApply(config.copy(dustScratchRepair = it)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillChip("Archival Colorize", selected = config.archivalColorize, modifier = Modifier.weight(1f)) { onConfigApply(config.copy(archivalColorize = !config.archivalColorize)) }
+                            PillChip("Rotate 90", modifier = Modifier.weight(1f)) { onConfigApply(config.copy(rotationDeg = (config.rotationDeg + 90) % 360)) }
+                            PillChip("Flip", selected = config.flipH, modifier = Modifier.weight(0.8f)) { onConfigApply(config.copy(flipH = !config.flipH)) }
+                        }
+                    }
+                    ToolGroup.ADJUST -> {
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AdjustMetric.entries.forEach { m -> PillChip(m.label, selected = activeMetric == m) { onMetricChange(m) } }
+                        }
+                        val currentVal = when (activeMetric) {
+                            AdjustMetric.EXPOSURE -> config.exposure
+                            AdjustMetric.CONTRAST -> config.contrast
+                            AdjustMetric.HIGHLIGHTS -> config.highlights
+                            AdjustMetric.SHADOWS -> config.shadows
+                            AdjustMetric.SATURATION -> config.saturation
+                            AdjustMetric.VIBRANCE -> config.vibrance
+                            AdjustMetric.WARMTH -> config.warmth
+                            AdjustMetric.SHARPNESS -> config.sharpness
+                            AdjustMetric.CLARITY -> config.clarity
+                            AdjustMetric.DENOISE -> config.denoise
+                            AdjustMetric.VIGNETTE -> config.vignette
+                        }
+                        SliderRow(activeMetric.label, currentVal, activeMetric.range) { v ->
+                            val next = when (activeMetric) {
+                                AdjustMetric.EXPOSURE -> config.copy(exposure = v)
+                                AdjustMetric.CONTRAST -> config.copy(contrast = v)
+                                AdjustMetric.HIGHLIGHTS -> config.copy(highlights = v)
+                                AdjustMetric.SHADOWS -> config.copy(shadows = v)
+                                AdjustMetric.SATURATION -> config.copy(saturation = v)
+                                AdjustMetric.VIBRANCE -> config.copy(vibrance = v)
+                                AdjustMetric.WARMTH -> config.copy(warmth = v)
+                                AdjustMetric.SHARPNESS -> config.copy(sharpness = v)
+                                AdjustMetric.CLARITY -> config.copy(clarity = v)
+                                AdjustMetric.DENOISE -> config.copy(denoise = v)
+                                AdjustMetric.VIGNETTE -> config.copy(vignette = v)
+                            }
+                            onConfigApply(next)
+                        }
+                    }
+                    ToolGroup.STYLES -> Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StyleFilter.entries.forEach { st ->
+                            PillChip(st.label) {
+                                onConfigApply(config.copy(contrast = st.contrast, saturation = st.saturation, vibrance = st.vibrance, warmth = st.warmth, sharpness = st.sharpness))
+                            }
+                        }
+                    }
+                    ToolGroup.BG -> Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BgCutMode.entries.forEach { m ->
+                            PillChip(m.label, selected = config.bgMode == m) { onConfigApply(config.copy(bgMode = m, bgBlur = if (m == BgCutMode.BLUR) 0.8f else 0f)) }
+                        }
+                    }
+                    ToolGroup.REMOVE -> {
+                        Text("Paint over unwanted objects on the photo above, then tap Remove.", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillChip("Remove Masked (${brushStrokes.size})", accent = Color(0xFFEF4444), selected = true, enabled = brushStrokes.isNotEmpty(), modifier = Modifier.weight(1f)) { onApplyInpaint() }
+                            PillChip("Clear Mask", enabled = brushStrokes.isNotEmpty()) { onClearBrush() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportWorkspace(
+    recentUris: List<Uri>,
+    onPickGallery: () -> Unit,
+    onPickBatch: () -> Unit,
+    onPickFile: () -> Unit,
+    onTakeCamera: () -> Unit,
+    onOpenRecent: (Uri) -> Unit
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("IMPORT PHOTO", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8)) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onPickGallery, modifier = Modifier.weight(1f)) { Text("Gallery Photo") }
+                OutlinedButton(onClick = onTakeCamera, modifier = Modifier.weight(1f)) { Text("Camera Shot") }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onPickFile, modifier = Modifier.weight(1f)) { Text("Browse Files") }
+                OutlinedButton(onClick = onPickBatch, modifier = Modifier.weight(1f)) { Text("Batch Multi-Pick") }
+            }
+        }
+        item { Text("RECENTLY OPENED (${recentUris.size})", fontSize = 12.sp, color = Color(0xFF94A3B8)) }
+        itemsIndexed(recentUris) { idx, uri ->
+            Surface(color = Color(0xFF141620), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Color(0xFF262A3B)), modifier = Modifier.fillMaxWidth().clickable { onOpenRecent(uri) }) {
+                Text("Recent Photo #${idx + 1}: ${uri.lastPathSegment ?: uri}", modifier = Modifier.padding(14.dp), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchWorkspace(
+    queue: List<BatchJob>,
+    isRunning: Boolean,
+    onPickMultiple: () -> Unit,
+    onStartBatch: () -> Unit,
+    onCancelBatch: () -> Unit
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("BATCH AI ENHANCEMENT QUEUE", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8)) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onPickMultiple, enabled = !isRunning, modifier = Modifier.weight(1f)) { Text("Select Photos") }
+                Button(onClick = onStartBatch, enabled = !isRunning && queue.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Enhance All") }
+                OutlinedButton(onClick = onCancelBatch, enabled = isRunning) { Text("Stop") }
+            }
+        }
+        itemsIndexed(queue) { _, job ->
+            Surface(color = Color(0xFF141620), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Color(0xFF262A3B)), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(job.label, fontSize = 13.sp)
+                    Text(job.status, fontSize = 12.sp, color = Color(0xFF10B981), fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportWorkspace(
+    bmp: Bitmap?,
+    origBmp: Bitmap?,
+    format: ExportFmt,
+    quality: Int,
+    lastSavedUri: Uri?,
+    onFormatChange: (ExportFmt) -> Unit,
+    onQualityChange: (Int) -> Unit,
+    onSaveCopy: () -> Unit,
+    onShare: () -> Unit
+) {
+    val estKb = remember(bmp, format, quality) {
+        if (bmp == null) 0 else runCatching {
+            val baos = ByteArrayOutputStream()
+            val cf = when (format) {
+                ExportFmt.JPEG -> Bitmap.CompressFormat.JPEG
+                ExportFmt.PNG -> Bitmap.CompressFormat.PNG
+                ExportFmt.WEBP -> if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+            }
+            bmp.compress(cf, quality, baos)
+            baos.size() / 1024
+        }.getOrDefault(0)
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("EXPORT ENHANCED PHOTO", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
+        if (bmp != null && origBmp != null) {
+            Surface(color = Color(0xFF141620), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Color(0xFF262A3B)), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Original: ${origBmp.width} x ${origBmp.height} px", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    Text("Enhanced Output: ${bmp.width} x ${bmp.height} px (~${estKb} KB)", fontSize = 13.sp, color = Color(0xFF10B981), fontFamily = FontFamily.Monospace)
+                    Text("Original photo is preserved untouched.", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExportFmt.entries.forEach { f -> PillChip(f.label, selected = format == f, modifier = Modifier.weight(1f)) { onFormatChange(f) } }
+        }
+        if (format != ExportFmt.PNG) {
+            SliderRow("Compression Quality ($quality%)", quality.toFloat(), 50f..100f) { onQualityChange(it.toInt()) }
+        }
+        Button(onClick = onSaveCopy, enabled = bmp != null, modifier = Modifier.fillMaxWidth()) { Text("Save Enhanced Copy to Gallery") }
+        if (lastSavedUri != null) {
+            OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Share Enhanced Photo") }
+        }
+    }
+}
+
+@Composable
+private fun PillChip(
+    text: String,
+    selected: Boolean = false,
+    accent: Color = Color(0xFF38BDF8),
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(50)).clickable(enabled = enabled) { onClick() },
+        color = if (selected) accent.copy(alpha = 0.20f) else Color(0xFF191C28),
+        border = BorderStroke(1.dp, if (selected) accent else Color(0xFF2B3042)),
+        shape = RoundedCornerShape(50)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (!enabled) Color(0xFF64748B) else if (selected) accent else Color(0xFFE2E8F0), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun BadgePill(text: String, modifier: Modifier = Modifier) {
+    Surface(color = Color.Black.copy(alpha = 0.65f), shape = RoundedCornerShape(50), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)), modifier = modifier) {
+        Text(text, fontSize = 10.sp, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onFinished: (Float) -> Unit) {
+    var localVal by remember(value, label) { mutableFloatStateOf(value) }
+    Column {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, fontSize = 12.sp)
+            Text(String.format(Locale.US, "%.2f", localVal), fontSize = 11.sp, color = Color(0xFF38BDF8), fontFamily = FontFamily.Monospace)
+        }
+        Slider(value = localVal, onValueChange = { localVal = it }, onValueChangeFinished = { onFinished(localVal) }, valueRange = range)
+    }
+}
+
+private fun detectSafePreviewDim(context: Context): Int {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val mem = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mem)
+    val mb = mem.totalMem / (1024 * 1024)
+    return when {
+        mb < 3500 -> 1280
+        mb < 6500 -> 1680
+        else -> 2160
+    }
+}
+
+private fun decodeOrientedSafe(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxDim) sample *= 2
+        val decoded = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 })
+        } ?: return null
+        val ori = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val m = Matrix()
+        when (ori) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+        }
+        if (m.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+    }.getOrNull()
+}
+
+private fun enhanceBitmapEngine(source: Bitmap, cfg: EnhanceConfig, maxSafeDim: Int): Pair<Bitmap, Int> {
+    var working = source.copy(Bitmap.Config.ARGB_8888, true)
+    if (cfg.rotationDeg != 0 || cfg.flipH) {
+        val m = Matrix()
+        if (cfg.rotationDeg != 0) m.postRotate(cfg.rotationDeg.toFloat())
+        if (cfg.flipH) m.postScale(-1f, 1f)
+        working = Bitmap.createBitmap(working, 0, 0, working.width, working.height, m, true)
+    }
+    if (cfg.upscaleFactor > 1) {
+        val targetW = (working.width * cfg.upscaleFactor).coerceAtMost(maxSafeDim * 2)
+        val targetH = ((working.height.toLong() * targetW) / working.width.coerceAtLeast(1)).toInt().coerceAtLeast(2)
+        working = Bitmap.createScaledBitmap(working, targetW, targetH, true)
+    }
+
+    val w = working.width
+    val h = working.height
+    val px = IntArray(w * h)
+    working.getPixels(px, 0, w, 0, 0, w, h)
+
+    val facesList = mutableListOf<Triple<Float, Float, Float>>()
+    runCatching {
+        val sw = 220
+        val sh = ((h * sw) / w.coerceAtLeast(1)).coerceAtLeast(2)
+        val small = Bitmap.createScaledBitmap(working, sw, sh, true).copy(Bitmap.Config.RGB_565, false)
+        val found = arrayOfNulls<FaceDetector.Face>(5)
+        val n = FaceDetector(sw, sh, 5).findFaces(small, found)
+        val pt = PointF()
+        for (i in 0 until n) {
+            found[i]?.let { f ->
+                f.getMidPoint(pt)
+                facesList.add(Triple((pt.x / sw) * w, (pt.y / sh) * h, (f.eyesDistance() * 2.1f / minOf(sw, sh)) * minOf(w, h)))
+            }
+        }
+    }
+
+    if (cfg.dustScratchRepair > 0.05f) {
+        val copy = px.clone()
+        val thresh = (44f - cfg.dustScratchRepair * 22f).toInt()
+        val lumas = IntArray(9)
+        for (y in 1 until h - 1) {
+            for (x in 1 until w - 1) {
+                val idx = y * w + x
+                val c = copy[idx]
+                val cL = (77 * ((c ushr 16) and 0xFF) + 150 * ((c ushr 8) and 0xFF) + 29 * (c and 0xFF)) ushr 8
+                var k = 0
+                for (dy in -1..1) for (dx in -1..1) {
+                    val p = copy[(y + dy) * w + (x + dx)]
+                    lumas[k++] = (77 * ((p ushr 16) and 0xFF) + 150 * ((p ushr 8) and 0xFF) + 29 * (p and 0xFF)) ushr 8
+                }
+                lumas.sort()
+                if (abs(cL - lumas[4]) > thresh) px[idx] = copy[(y - 1) * w + x]
+            }
+        }
+    }
+
+    var blackPed = 0f
+    var autoEv = 0f
+    if (cfg.autoDehazeLowLight) {
+        val hist = IntArray(256)
+        var samp = 0
+        var i = 0
+        while (i < px.size) {
+            val c = px[i]
+            val l = (77 * ((c ushr 16) and 0xFF) + 150 * ((c ushr 8) and 0xFF) + 29 * (c and 0xFF)) ushr 8
+            hist[l.coerceIn(0, 255)]++
+            samp++
+            i += 6
+        }
+        var acc = 0
+        var p02 = 0f
+        var p50 = 0.45f
+        var g02 = false
+        for (b in 0..255) {
+            acc += hist[b]
+            if (!g02 && acc >= samp * 0.02f) { p02 = b / 255f; g02 = true }
+            if (acc >= samp * 0.50f) { p50 = b / 255f; break }
+        }
+        blackPed = (p02 * 0.78f).coerceIn(0f, 0.14f)
+        if (p50 in 0.02f..0.36f) autoEv = ((0.40f - p50) * 1.75f).coerceIn(0f, 0.95f)
+    }
+
+    val expGain = 2.0.pow((cfg.exposure + autoEv * 0.55f).toDouble()).toFloat()
+    val halfW = w * 0.5f
+    val halfH = h * 0.5f
+    val maxR2 = maxOf(1f, halfW * halfW + halfH * halfH)
+
+    for (y in 0 until h) {
+        for (x in 0 until w) {
+            val idx = y * w + x
+            val c = px[idx]
+            val a = (c ushr 24) and 0xFF
+            var r = ((c ushr 16) and 0xFF) / 255f
+            var g = ((c ushr 8) and 0xFF) / 255f
+            var b = (c and 0xFF) / 255f
+
+            if (blackPed > 0.001f) {
+                val den = maxOf(0.35f, 1f - blackPed)
+                r = maxOf(0f, (r - blackPed) / den)
+                g = maxOf(0f, (g - blackPed) / den)
+                b = maxOf(0f, (b - blackPed) / den)
+            }
+
+            var gain = expGain
+            if (cfg.faceStrength > 0.05f) {
+                for ((fcx, fcy, fr) in facesList) {
+                    val dx = (x - fcx) / maxOf(1f, fr * 2f)
+                    val dy = (y - fcy) / maxOf(1f, fr * 2.4f)
+                    val fw = exp(-(dx * dx + dy * dy) * 1.2f)
+                    gain *= 2.0.pow((cfg.faceStrength * 0.45f * fw).toDouble()).toFloat()
+                }
+            }
+            r *= gain; g *= gain; b *= gain
+
+            var l = 0.299f * r + 0.587f * g + 0.114f * b
+            if (cfg.shadows > 0.01f && l in 0.02f..0.55f) {
+                val boost = 1f + cfg.shadows * 0.5f * (1f - l / 0.55f) * (l / (l + 0.06f))
+                r *= boost; g *= boost; b *= boost
+            }
+            l = 0.299f * r + 0.587f * g + 0.114f * b
+            if (l > 0.72f) {
+                val knee = 0.72f + (l - 0.72f) / (1f + (l - 0.72f) * (1.2f + cfg.highlights * 2f))
+                val sc = knee / maxOf(0.001f, l)
+                r *= sc; g *= sc; b *= sc
+            }
+
+            r = ((r.coerceIn(0f, 1f) - 0.5f) * cfg.contrast + 0.5f) + cfg.warmth * 0.08f
+            g = (g.coerceIn(0f, 1f) - 0.5f) * cfg.contrast + 0.5f
+            b = ((b.coerceIn(0f, 1f) - 0.5f) * cfg.contrast + 0.5f) - cfg.warmth * 0.08f
+
+            if (cfg.archivalColorize) {
+                val yl = 0.299f * r + 0.587f * g + 0.114f * b
+                r = r * 0.7f + (yl * 1.08f + 0.04f) * 0.3f
+                g = g * 0.7f + (yl * 0.98f) * 0.3f
+                b = b * 0.7f + (yl * 0.88f + 0.05f) * 0.3f
+            }
+
+            val gray = 0.299f * r + 0.587f * g + 0.114f * b
+            val effSat = cfg.saturation + cfg.vibrance * (1f - (maxOf(r, g, b) - minOf(r, g, b)))
+            r = gray + (r - gray) * effSat
+            g = gray + (g - gray) * effSat
+            b = gray + (b - gray) * effSat
+
+            if (cfg.vignette > 0.001f) {
+                val dx = x - halfW
+                val dy = y - halfH
+                val vf = 1f - cfg.vignette * 0.65f * ((dx * dx + dy * dy) / maxR2)
+                r *= vf; g *= vf; b *= vf
+            }
+
+            px[idx] = (a shl 24) or ((r * 255f).toInt().coerceIn(0, 255) shl 16) or
+                ((g * 255f).toInt().coerceIn(0, 255) shl 8) or (b * 255f).toInt().coerceIn(0, 255)
+        }
+    }
+
+    if (cfg.denoise > 0.02f || cfg.sharpness > 0.02f || cfg.clarity > 0.02f || cfg.bgMode != BgCutMode.NONE) {
+        val copy = px.clone()
+        val thresh = 24f + cfg.denoise * 32f
+        val topPx = copy[w / 2]
+        val bgR = (topPx ushr 16) and 0xFF
+        val bgG = (topPx ushr 8) and 0xFF
+        val bgB = topPx and 0xFF
+
+        for (y in 2 until h - 2) {
+            for (x in 2 until w - 2) {
+                val idx = y * w + x
+                val c = copy[idx]
+                val a = (c ushr 24) and 0xFF
+                val cR = ((c ushr 16) and 0xFF).toFloat()
+                val cG = ((c ushr 8) and 0xFF).toFloat()
+                val cB = (c and 0xFF).toFloat()
+                val cL = 0.299f * cR + 0.587f * cG + 0.114f * cB
+
+                var bR = 0f; var bG = 0f; var bB = 0f; var wSum = 0f; var avgL = 0f
+                for (dy in -1..1) for (dx in -1..1) {
+                    val n = copy[(y + dy) * w + (x + dx)]
+                    val nR = ((n ushr 16) and 0xFF).toFloat()
+                    val nG = ((n ushr 8) and 0xFF).toFloat()
+                    val nB = (n and 0xFF).toFloat()
+                    val nL = 0.299f * nR + 0.587f * nG + 0.114f * nB
+                    avgL += nL
+                    val d = abs(nL - cL)
+                    val wt = if (d < thresh) 1f - d / thresh else 0.04f
+                    bR += nR * wt; bG += nG * wt; bB += nB * wt; wSum += wt
+                }
+                avgL /= 9f
+                var outR = cR; var outG = cG; var outB = cB
+                if (cfg.denoise > 0.02f && wSum > 0.01f) {
+                    val d = cfg.denoise.coerceIn(0f, 0.88f)
+                    outR = cR * (1f - d) + (bR / wSum) * d
+                    outG = cG * (1f - d) + (bG / wSum) * d
+                    outB = cB * (1f - d) + (bB / wSum) * d
+                }
+
+                val detail = cL - avgL
+                if ((cfg.sharpness > 0.02f || cfg.clarity > 0.02f) && abs(detail) > 3f) {
+                    val boost = detail * (cfg.sharpness + cfg.clarity * 0.5f).coerceIn(0f, 1.5f)
+                    outR += boost; outG += boost; outB += boost
+                }
+
+                var outA = a
+                if (cfg.bgMode != BgCutMode.NONE) {
+                    var minDist = 99f
+                    if (facesList.isEmpty()) {
+                        val nx = (x - halfW) / maxOf(1f, halfW * 0.65f)
+                        val ny = (y - halfH) / maxOf(1f, halfH * 0.75f)
+                        minDist = sqrt(nx * nx + ny * ny)
+                    } else {
+                        for ((fcx, fcy, fr) in facesList) {
+                            val nx = (x - fcx) / maxOf(1f, fr * 1.75f)
+                            val ny = (y - fcy) / maxOf(1f, fr * 2.4f)
+                            minDist = minOf(minDist, sqrt(nx * nx + ny * ny))
+                        }
+                    }
+                    val cDist = sqrt((cR - bgR) * (cR - bgR) + (cG - bgG) * (cG - bgG) + (cB - bgB) * (cB - bgB))
+                    val fgAlpha = (((1.15f - minDist) * 0.65f + (cDist / 110f).coerceIn(0f, 1f) * 0.55f - 0.38f) * 3.2f).coerceIn(0f, 1f)
+                    when (cfg.bgMode) {
+                        BgCutMode.TRANSPARENT -> outA = (fgAlpha * 255f).toInt().coerceIn(0, 255)
+                        BgCutMode.WHITE -> {
+                            outR = outR * fgAlpha + 255f * (1f - fgAlpha)
+                            outG = outG * fgAlpha + 255f * (1f - fgAlpha)
+                            outB = outB * fgAlpha + 255f * (1f - fgAlpha)
+                        }
+                        BgCutMode.BLACK -> {
+                            outR = outR * fgAlpha + 10f * (1f - fgAlpha)
+                            outG = outG * fgAlpha + 12f * (1f - fgAlpha)
+                            outB = outB * fgAlpha + 18f * (1f - fgAlpha)
+                        }
+                        BgCutMode.BLUR -> {
+                            val bw = (1f - fgAlpha) * cfg.bgBlur
+                            if (bw > 0.05f) {
+                                var rS = 0; var gS = 0; var bS = 0; var t = 0
+                                for (dy in -2..2) for (dx in -2..2) {
+                                    val p = copy[(y + dy * 2).coerceIn(0, h - 1) * w + (x + dx * 2).coerceIn(0, w - 1)]
+                                    rS += (p ushr 16) and 0xFF; gS += (p ushr 8) and 0xFF; bS += p and 0xFF; t++
+                                }
+                                outR = outR * (1f - bw) + (rS.toFloat() / t) * bw
+                                outG = outG * (1f - bw) + (gS.toFloat() / t) * bw
+                                outB = outB * (1f - bw) + (bS.toFloat() / t) * bw
+                            }
+                        }
+                        BgCutMode.NONE -> {}
+                    }
+                }
+
+                px[idx] = (outA shl 24) or (outR.toInt().coerceIn(0, 255) shl 16) or
+                    (outG.toInt().coerceIn(0, 255) shl 8) or outB.toInt().coerceIn(0, 255)
+            }
+        }
+    }
+
+    working.setPixels(px, 0, w, 0, 0, w, h)
+    return working to facesList.size
+}
+
+private fun applyObjectInpaint(source: Bitmap, normStrokes: List<Offset>): Bitmap {
+    val bmp = source.copy(Bitmap.Config.ARGB_8888, true)
+    val w = bmp.width
+    val h = bmp.height
+    val px = IntArray(w * h)
+    bmp.getPixels(px, 0, w, 0, 0, w, h)
+    val mask = BooleanArray(w * h)
+    val rad = (minOf(w, h) * 0.032f).toInt().coerceAtLeast(8)
+    val rad2 = rad * rad
+
+    for (pt in normStrokes) {
+        val cx = (pt.x * w).toInt().coerceIn(0, w - 1)
+        val cy = (pt.y * h).toInt().coerceIn(0, h - 1)
+        for (dy in -rad..rad) {
+            val y = cy + dy
+            if (y !in 1 until h - 1) continue
+            for (dx in -rad..rad) {
+                if (dx * dx + dy * dy > rad2) continue
+                val x = cx + dx
+                if (x in 1 until w - 1) mask[y * w + x] = true
+            }
+        }
+    }
+
+    val r = FloatArray(w * h) { ((px[it] ushr 16) and 0xFF).toFloat() }
+    val g = FloatArray(w * h) { ((px[it] ushr 8) and 0xFF).toFloat() }
+    val b = FloatArray(w * h) { (px[it] and 0xFF).toFloat() }
+    val known = BooleanArray(w * h) { !mask[it] }
+
+    repeat(rad * 2 + 8) {
+        val nextR = r.clone(); val nextG = g.clone(); val nextB = b.clone(); val nextK = known.clone()
+        for (y in 1 until h - 1) for (x in 1 until w - 1) {
+            val idx = y * w + x
+            if (!mask[idx]) continue
+            var sr = 0f; var sg = 0f; var sb = 0f; var kc = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                if (dx == 0 && dy == 0) continue
+                val n = (y + dy) * w + (x + dx)
+                if (known[n]) { sr += r[n]; sg += g[n]; sb += b[n]; kc++ }
+            }
+            if (kc > 0) {
+                nextR[idx] = sr / kc; nextG[idx] = sg / kc; nextB[idx] = sb / kc; nextK[idx] = true
+            }
+        }
+        System.arraycopy(nextR, 0, r, 0, r.size)
+        System.arraycopy(nextG, 0, g, 0, g.size)
+        System.arraycopy(nextB, 0, b, 0, b.size)
+        System.arraycopy(nextK, 0, known, 0, known.size)
+    }
+
+    for (i in px.indices) {
+        if (mask[i]) {
+            px[i] = (0xFF shl 24) or (r[i].toInt().coerceIn(0, 255) shl 16) or
+                (g[i].toInt().coerceIn(0, 255) shl 8) or b[i].toInt().coerceIn(0, 255)
+        }
+    }
+    bmp.setPixels(px, 0, w, 0, 0, w, h)
+    return bmp
+}
+
+private fun saveToGallery(context: Context, bmp: Bitmap, fmt: ExportFmt, quality: Int): Uri? {
+    return runCatching {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val name = "LUMINA_${stamp}.${fmt.ext}"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, fmt.mime)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/AdieEnhancer")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        val cf = when (fmt) {
+            ExportFmt.JPEG -> Bitmap.CompressFormat.JPEG
+            ExportFmt.PNG -> Bitmap.CompressFormat.PNG
+            ExportFmt.WEBP -> if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+        }
+        resolver.openOutputStream(uri)?.use { bmp.compress(cf, quality, it) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+        uri
+    }.getOrNull()
+}

@@ -255,12 +255,12 @@ fun AdieBentoDashboard(vm: AdieViewModel, state: AdieUiState) {
                         }
 
                         AdieBuildActionButton(
-                            label = "BUILD STANDALONE PRO CAMERA APK",
+                            label = "BUILD ACTIVE PROJECT APK",
                             icon = Icons.Rounded.Build,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !state.isBusy
                         ) {
-                            vm.triggerCloudApkBuild("debug", "standalone-camera")
+                            vm.triggerCloudApkBuild("debug", "custom-app")
                         }
                     }
                 }
@@ -354,7 +354,7 @@ fun AdieWorkspaceScaffold(vm: AdieViewModel, state: AdieUiState) {
                                 icon = Icons.Rounded.Build,
                                 enabled = !state.isBusy
                             ) {
-                                vm.triggerCloudApkBuild("debug", "standalone-camera")
+                                vm.triggerCloudApkBuild("debug", "custom-app")
                             }
                         }
                     }

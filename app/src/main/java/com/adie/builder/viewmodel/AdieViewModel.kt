@@ -438,7 +438,7 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runApiTest(method: String, url: String, body: String) {
-        _state.update { it.copy(isBusy = true) }
+        _state.update { it.copy(isBusy = true, gitHubRun = null, downloadedApk = null) }
         viewModelScope.launch(Dispatchers.IO) {
             val res = net.executeHttp(method, url, body)
             _state.update { it.copy(apiResponse = res, isBusy = false) }
@@ -448,6 +448,10 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun triggerCloudApkBuild(buildType: String = "debug", targetProject: String = "custom-app") {
         val active = _state.value.activeProject
+        val selPath = _state.value.selectedFilePath
+        if (active != null && selPath.isNotBlank() && _state.value.editorContent.isNotBlank()) {
+            storage.writeFile(active, selPath, _state.value.editorContent)
+        }
         val ok = runValidation(recordHistory = true)
         if (!ok) {
             selectSection(NavSection.DEBUGGER)
@@ -459,7 +463,7 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
             log("Local validation passed. Add GitHub PAT in Settings to compile & install APK.")
             return
         }
-        _state.update { it.copy(isBusy = true) }
+        _state.update { it.copy(isBusy = true, gitHubRun = null, downloadedApk = null) }
         val preferredArtifact = when (targetProject) {
             "android-adie" -> "android-adie-verified-apk"
             "standalone-camera" -> "adie-pro-camera-verified-apk"
@@ -506,7 +510,7 @@ class AdieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadLatestApkArtifact() {
         val artId = _state.value.gitHubRun?.artifactId ?: return
-        _state.update { it.copy(isBusy = true) }
+        _state.update { it.copy(isBusy = true, gitHubRun = null, downloadedApk = null) }
         viewModelScope.launch(Dispatchers.IO) {
             val outDir = File(getApplication<Application>().filesDir, "apks")
             val res = net.downloadArtifactApk(_state.value.settings, artId, outDir)

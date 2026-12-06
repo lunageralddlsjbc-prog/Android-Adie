@@ -18,7 +18,8 @@ enum class NavSection(val title: String) {
 enum class ProjectTemplate(val label: String, val summary: String) {
     COMPOSE_NDK("Compose + NDK C++", "Kotlin, Material 3 Compose & C++17 JNI bridge"),
     MATERIAL_APP("Compose Material 3", "Multi-screen Jetpack Compose starter"),
-    API_CLIENT("Compose REST Client", "Network permissions & JSON API starter")
+    API_CLIENT("Compose REST Client", "Network permissions & JSON API starter"),
+    PHOTO_ENHANCER("AI Photo Enhancer", "Lumina restoration, 2x/4x Super-Res, Face & BG Cut")
 }
 
 enum class ComponentKind(val label: String) {

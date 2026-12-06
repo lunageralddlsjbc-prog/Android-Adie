@@ -282,7 +282,16 @@ $permsXml
         val mainPath = "app/src/main/java/$pkgPath/MainActivity.kt"
         val mainFile = File(root, mainPath)
         if (overwriteMainActivity || !mainFile.exists()) {
-            writeFile(project, mainPath, generateComposeMainActivity(project))
+            val code = if (project.template == ProjectTemplate.PHOTO_ENHANCER) {
+                runCatching {
+                    context.assets.open("templates/PhotoEnhancerMainActivity.kt.template")
+                        .bufferedReader().readText()
+                        .replace("__PACKAGE__", project.config.packageName)
+                }.getOrElse { generateComposeMainActivity(project) }
+            } else {
+                generateComposeMainActivity(project)
+            }
+            writeFile(project, mainPath, code)
         }
 
         if (project.template == ProjectTemplate.COMPOSE_NDK) {
